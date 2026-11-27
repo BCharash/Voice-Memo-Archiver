@@ -6,6 +6,30 @@ import InventoryCore
 struct InventoryCommand {
     static func main() async {
         do {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            guard arguments.isEmpty || arguments == ["--status"] || arguments == ["--review-deleted"] else {
+                throw LibraryErrorForCommand()
+            }
+            if arguments == ["--review-deleted"] {
+                let candidates = try LibraryReader().deletionCandidates()
+                print("Recently Deleted candidates: \(candidates.count)")
+                print("PRIVATE LOCAL REVIEW: titles shown below. Compare with Voice Memos; no deletion rule confirmed.")
+                print("Recording dates use this Mac's local time zone (\(TimeZone.current.identifier)).")
+                let formatter = DateFormatter()
+                formatter.dateStyle = .medium
+                formatter.timeStyle = .short
+                for recording in candidates {
+                    // Render control characters visibly so titles cannot alter terminal output.
+                    let title = (recording.title ?? "[missing title]").debugDescription
+                    let date = recording.date.map { formatter.string(from: $0) } ?? "Unknown date"
+                    print("Row \(recording.row) | \(date) | \(title)")
+                }
+                return
+            }
+            if arguments == ["--status"] {
+                print(try LibraryReader().statusDiagnostics().joined(separator: "\n"))
+                return
+            }
             let inventory = try await Inventory.scan(LibraryReader())
             print("Voice Memos inventory")
             print("Database rows: \(inventory.entries.count)")
@@ -33,5 +57,11 @@ struct InventoryCommand {
             FileHandle.standardError.write(Data("Inventory failed: \(error.localizedDescription)\n".utf8))
             exit(EXIT_FAILURE)
         }
+    }
+}
+
+private struct LibraryErrorForCommand: LocalizedError {
+    var errorDescription: String? {
+        "Usage: swift run VoiceMemoInventory [--status | --review-deleted]. Use one option at a time."
     }
 }
