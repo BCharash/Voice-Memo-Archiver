@@ -4,11 +4,13 @@ import PackageDescription
 let package = Package(
     name: "VoiceMemoArchiver",
     platforms: [.macOS("15.0")],
-    products: [.executable(name: "VoiceMemoInventory", targets: ["VoiceMemoInventory"])],
+    products: [
+        .executable(name: "VoiceMemoArchiver", targets: ["VoiceMemoArchiver"])
+    ],
     targets: [
         .systemLibrary(name: "CSQLite"),
         .target(name: "InventoryCore", dependencies: ["CSQLite"]),
-        .executableTarget(name: "VoiceMemoInventory", dependencies: ["InventoryCore"]),
+        .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore"]),
         .testTarget(name: "InventoryCoreTests", dependencies: ["InventoryCore", "CSQLite"])
     ]
 )

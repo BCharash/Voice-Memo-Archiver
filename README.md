@@ -1,63 +1,158 @@
 # Voice Memo Archiver
-Native macOS utility for lossless archiving of Apple Voice Memos.
 
-## First milestone
+A local native macOS utility for archiving original Apple Voice Memos audio.
+Requires macOS 15 or later and Xcode to build. No Homebrew or external audio tools.
 
-The Swift package contains a read-only inventory tool for macOS 15 or later.
-It reports counts by UTC year, local file sizes, measured audio durations and
-row-level issues. Active, recently deleted and shared status still need to be
-checked against Voice Memos. The tool has no export command.
+## Native Mac interface
 
-## Run on your Mac
-
-1. Pull the latest changes into your Mac clone and open `Package.swift` in Xcode.
-2. Select the **VoiceMemoInventory** scheme and **My Mac**.
-3. Open Voice Memos and let its list load. In Xcode, press **⌘R**. The report
-   appears in the debug console. Show it with **⇧⌘Y** if needed.
-4. If macOS denies library access, add Xcode under **System Settings → Privacy
-   & Security → Full Disk Access**, quit Xcode and reopen it. You can remove
-   that access after testing. If access still fails, try the Terminal command
-   below with Full Disk Access enabled for Terminal.
-5. Compare the database row count and year totals with your expectations and
-   check for the known incomplete recording in the 2024 results. Report the
-   totals and issue messages without including personal recording titles.
-
-With Xcode selected as the command-line toolchain, run `swift run VoiceMemoInventory`
-from the Mac clone as an alternative to Xcode. Run `swift test` for the synthetic
-fixture tests, which use temporary databases and do not access your library.
-
-The inventory uses a SQLite read-only connection. For a WAL-mode library it
-requires the existing WAL and shared-memory files. SQLite uses the shared-memory
-file for database coordination. Audio checks inspect tracks and duration.
-
-## Investigating UI count differences
-
-Run `swift run VoiceMemoInventory --status` from Terminal with Full Disk Access.
-This read-only diagnostic reports table counts, column names, numeric status/folder
-value counts, flag/folder combinations and stored per-folder recording counts.
-It checks both the main database and, when present, the alternate
-`EncryptedCloudRecordings/EncryptedCloudRecordings.db`. Counts from the two
-databases are separate snapshots and must not be added as unique recordings. It does not print recording titles,
-identities, paths or user folder names. Unknown field meanings remain unknown;
-these counts do not establish active/deleted eligibility.
-
-On 27 November 2026 the user confirmed 1,202 All Recordings and 14 Recently Deleted
-in the Mac sidebar, matching 1,216 main database rows in total. The 48 recordings
-in folder 1 belong to the user's Ashram Audio Log folder, not Recently Deleted.
-The alternate database is empty. Folder membership must not be used as deletion
-status. The diagnostic also reports null/zero/nonzero states of `ZEVICTIONDATE`
-and their flag combinations; the field's meaning remains unverified. No active
-or deleted eligibility rule has been implemented.
-
-For a local comparison with Recently Deleted, run:
+Build the clickable app from this project folder:
 
 ```sh
-swift run VoiceMemoInventory --review-deleted
+./scripts/build-app.sh
+open "$(cat .build/app-build-folder.txt)"
 ```
 
-This opt-in report displays private recording titles and recording dates in the
-Mac's local time zone. Compare them locally with the Recently Deleted list;
-there is no need to share titles. It selects only nonzero numeric
-`ZEVICTIONDATE` values, which matched 14 rows in the user's diagnostic. Matching
-counts alone do not confirm the field's meaning. The normal inventory still
-includes every row, and no export eligibility or deletion action is implemented.
+Drag **Voice Memo Archiver.app** from the opened folder into **Applications**,
+then open it. The script also saves `.build/Voice Memo Archiver.zip`. Packaging
+is done in a temporary folder because the repository file provider adds Finder
+metadata that prevents strict signature verification.
+
+The app is a local development build, ad hoc signed, not notarized for distribution.
+You can also open `Package.swift` in Xcode, select **VoiceMemoArchiver → My Mac**
+and press **⌘R**. The native app is the only executable product.
+
+1. Open Apple Voice Memos and let the library sync.
+2. Give **Voice Memo Archiver** Full Disk Access in **System Settings → Privacy &
+   Security → Full Disk Access → +**. In the picker use **⇧⌘G** and enter the path
+   `/Applications`, then select **Voice Memo Archiver.app**.
+   Quit the app completely and reopen it after granting access. Xcode launches
+   may instead need Full Disk Access for Xcode. Terminal's access is separate.
+3. Click **Load Library**. Browse **All Recordings**, **Years (UTC)**, source
+   **Voice Memos Folders**, or **Recently Deleted**. Source folders with unreadable
+   names are shown by their numeric ID. Browsing never moves or renames sources.
+4. Search titles, check individual recordings or use **Select Visible**. Selection
+   persists across sidebar filters; the count always covers the whole selection.
+   Recently Deleted and unknown-status recordings cannot be selected for export.
+5. **Choose Destination…** to select a folder on local storage, an external drive
+   or iCloud Drive. Audio is saved directly in this selected folder; existing
+   filename conflicts are excluded and existing files are preserved.
+6. Click **Preview Selected**. Review candidates, warnings and exclusions, then
+   **Export Recordings**. Selected recordings from several years are saved together directly in the
+   destination, with no additional subfolders or JSON sidecar.
+7. Review verified/excluded/failed counts and **Show Destination in Finder**. Playback spot checks remain useful alongside byte verification.
+
+Exports run off the UI thread and report progress. **Stop Export** requests
+cancellation. Verified copies remain in the selected folder. The app shows the
+report in memory and writes no JSON file; keep interrupted destinations for
+inspection. Automatic resume/reconciliation is not implemented. Changing selection or destination
+invalidates preview. Source checks are repeated before writing and around copying.
+The user confirmed the native interface looks good after loading the library;
+the direct-destination update still needs user acceptance.
+
+## Retired command-line tool
+
+VoiceMemoInventory has been removed from the package and source tree. Use the
+native Voice Memo Archiver app. The shared InventoryCore library and its tests
+remain: the app uses them to read, validate, preview and export recordings.
+If the old VoiceMemoInventory entry remains in Full Disk Access, select it and
+click **−**. The app cannot remove macOS permission entries itself.
+
+## Export behavior and limits
+
+- Original M4A bytes are streamed, including padding and embedded metadata. Titles
+  and UTC recording dates come from the database. Proposed filenames are sanitized,
+  length-bounded `title -- full-database-UUID.m4a` inside UTC year folders.
+- Apple databases use read-only SQLite with WAL awareness. No checkpoint, source
+  database writes, metadata rewriting or sync manipulation is performed.
+- The user verified all 14 populated `ZEVICTIONDATE` rows against Recently Deleted
+  on the current Mac. NULL is treated as active. Missing status columns, zero or
+  malformed values remain unknown. Folder membership is not deletion status.
+- Flags 4 are accepted; 1540 is accepted with a recorded warning after a verified
+  copy and playback comparison on one example. Its meaning is still unknown.
+  Flags 1548 and other unknown values remain blocked. Share/layer fields must be
+  NULL/zero. These rules support the observed library, not all Apple formats.
+- Missing/invalid metadata, unsafe paths, duplicate IDs, unreadable audio and
+  duration discrepancies over one second exclude a row. Checks inspect audio
+  tracks and duration, not full decoding. Active status alone is not eligibility.
+- Copies use temporary files, streaming SHA-256, rereading source and copy,
+  source identity/timestamp checks, repeated database checks, and no-overwrite
+  finalization. Existing destination folders are never reused.
+- The native app keeps export results in memory and saves no JSON sidecar.
+  Closing the app or preparing a new selection clears the report.
+- Interrupted exports may leave partial files. Inspect the destination before
+  retrying. There is no automatic resume or incremental reconciliation.
+- Verification is local. iCloud upload is managed by macOS and is not confirmed.
+
+## Validation and current acceptance
+
+Run `swift test` for synthetic temporary SQLite and file fixtures. These tests do
+not access the personal Voice Memos library. In restricted environments, redirect
+Swift module caches to a writable folder and use `--disable-sandbox` for SwiftPM.
+
+On the test Mac, 1,216 database rows reconcile with 1,202 active and 14 recently
+deleted. Ashram Audio Log contains 48 ordinary folder members. The alternate DB
+is empty. The all-years preview showed 1,200 candidates (2,545.67 MB), five flag
+warnings, and two exclusions: incomplete row 1221 and flag 1548 on row 1261.
+
+The user confirmed normal playback of the two verified 2024 exports and that the
+184-file 2023 export looked good after requested spot checks. Native UI and
+multi-year export currently have build/synthetic evidence, not user acceptance.
+
+The investigation and architectural context are in
+[Voice_Memos_Archiver.md](docs/Voice_Memos_Archiver.md). Earlier plan-only statements
+there predate the implemented core and native interface described here.
+
+## Direct-destination app export
+
+The app now writes original audio directly into the folder selected by the user.
+It adds no archive/year subfolders and saves no JSON report. Results, exclusions,
+warnings and verification details remain available in memory until the next
+selection/preview or app close.
+Existing filenames are excluded in preview, and finalization still refuses to
+overwrite a file that appears during copying. Old test archives are left intact.
+
+Suggested commit summary: `Save selected audio directly into the chosen folder`.
+Includes direct destination selection, no UI JSON sidecar, retained checksum and
+no-overwrite checks, direct-export tests, and a visible Load Library label.
+
+## Full Disk Access and updates
+
+The app's **Full Disk Access…** toolbar button shows setup guidance and opens
+macOS Settings. Error dialogs also offer an Open Settings action. Only the user
+can grant this permission; the app cannot enable it or transfer Terminal's grant.
+The retired **VoiceMemoInventory** permission entry can be removed with **−**.
+Removing its permission does not remove or affect the native app.
+
+By default the script uses ad hoc signing, whose designated requirement is tied
+to a specific build. Replacing the app can therefore require permission again.
+When a suitable signing certificate and private key are already configured, the
+build can use it without changing bundle identity:
+
+```sh
+VOICE_MEMO_SIGNING_IDENTITY="Your existing code signing identity" ./scripts/build-app.sh
+```
+
+Keep the certificate identity, bundle ID and Applications install path consistent.
+Changing from ad hoc to certificate signing can itself need an initial regrant.
+The build script does not create certificates, modify Keychain trust or bypass
+privacy controls. Permission persistence with certificate signing is not yet
+tested on this Mac. Apple's background is documented in
+[TN3127: Requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+
+Suggested commit summary: `Add in-app Full Disk Access guidance and configurable signing`.
+Adds a Settings shortcut, retired-tool permission cleanup instructions and optional
+existing-certificate signing while retaining explicit macOS user approval.
+
+## Cleanup commit summary
+
+`Retire the VoiceMemoInventory command-line tool`
+
+- Remove its executable product, target and source file.
+- Keep the native app, shared core, validation tests and export protections.
+- Update setup documentation and permission help for the app-only workflow.
+
+For one commit covering all currently uncommitted work, use:
+`Add native Voice Memo Archiver with verified direct-folder exports`.
+This includes status validation, source browsing and selection, direct-folder
+exports with checksum/overwrite protection, permissions guidance, app packaging,
+tests and retirement of the earlier CLI. No commits are created automatically.

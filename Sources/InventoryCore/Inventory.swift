@@ -9,7 +9,7 @@ public struct InventoryEntry {
 }
 
 public struct Inventory {
-    public static let eligibility = "Unknown for all rows (active, deleted and shared status still to be confirmed)."
+    public static let eligibility = "Status uses ZEVICTIONDATE, verified against this Mac library. Active status alone does not establish export eligibility; shared/layered support remains unverified."
     public let entries: [InventoryEntry]
 
     public static func scan(_ reader: LibraryReader) async throws -> Inventory {
@@ -19,6 +19,7 @@ public struct Inventory {
         for recording in recordings {
             try Task.checkCancellation()
             var issues: [String] = []
+            if recording.status == .unknown { issues.append("Unknown recording status") }
             if let id = recording.id {
                 if identities[id, default: []].count > 1 { issues.append("Duplicate database UUID") }
             } else {
