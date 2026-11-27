@@ -156,3 +156,26 @@ For one commit covering all currently uncommitted work, use:
 This includes status validation, source browsing and selection, direct-folder
 exports with checksum/overwrite protection, permissions guidance, app packaging,
 tests and retirement of the earlier CLI. No commits are created automatically.
+
+## Easier local updates
+
+Finish any export and quit Voice Memo Archiver with **⌘Q**, then run from this
+project folder:
+
+```sh
+./scripts/update-app.sh
+```
+
+It builds and verifies the app, replaces only Voice Memo Archiver in Applications,
+and reopens it. It stages on the same volume and restores the previous app if
+replacement/verification fails. It refuses to interrupt a running app or replace
+a different app or symlink. It needs write access to Applications; no sudo or
+privacy permission changes are performed. Existing audio archives are untouched.
+
+`VOICE_MEMO_INSTALL_DIR` can select a different existing writable Applications
+folder; keep the install path consistent across updates. `VOICE_MEMO_NO_OPEN=1`
+is available for installer checks. A stable existing certificate can be supplied
+with `VOICE_MEMO_SIGNING_IDENTITY`, just as for the build script. Ad hoc builds
+can still require manual Full Disk Access approval after replacement.
+
+Commit summary: `Add a one-command local app updater with rollback protection`.
