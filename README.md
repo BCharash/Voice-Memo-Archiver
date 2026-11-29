@@ -299,3 +299,30 @@ certificate-based designated requirement after signing a temporary version chang
 The executable has no missing private core framework. This is packaging/signing
 evidence; Apple Silicon execution and Full Disk Access persistence across actual
 updates remain on-device acceptance checks.
+
+## Visible build numbers and recipient instructions (0.3.4, Build 9)
+
+The bottom-right footer displays the version and build, for example
+`v0.3.4 · Build 9`. `Sources/VoiceMemoArchiver/Resources/BuildInfo.plist` is the
+single version/build source for the UI, packaged Info.plist and ZIP filenames.
+Increment its Build for each app/distribution update; the workflow is recorded
+in AGENTS.md. No build number is incremented merely by rebuilding unchanged code.
+
+The build creates a versioned ZIP such as
+`.build/Voice Memo Archiver-0.3.4-build9.zip`, plus the existing latest ZIP alias.
+Both contain the app and **Read Me First.txt** at the ZIP root. The instructions
+include macOS requirements, Apple Silicon/Intel support, Applications install,
+Open Anyway when applicable, initial Full Disk Access, startup/refresh, a small
+first export, and replacement updates. Recipients do not need Xcode or Terminal.
+The source instructions are in `distribution/Read Me First.txt`.
+
+GitHub commit summary:
+
+```text
+Show build numbers and include recipient installation instructions
+
+- Use one version/build source for the UI and packaged metadata
+- Display the installed version and build in the app footer
+- Create version-labelled ZIPs alongside the latest download
+- Include setup and first-export instructions in each ZIP
+```

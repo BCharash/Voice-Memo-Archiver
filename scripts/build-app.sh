@@ -34,6 +34,14 @@ if [[ "$signing_identity" == '-' && "${VOICE_MEMO_ALLOW_ADHOC:-0}" != '1' ]]; th
     print -u2 'Ad hoc signing requires explicit VOICE_MEMO_ALLOW_ADHOC=1.'
     exit 1
 fi
+build_info="$PWD/Sources/VoiceMemoArchiver/Resources/BuildInfo.plist"
+app_version="$(/usr/libexec/PlistBuddy -c 'Print :Version' "$build_info")"
+app_build="$(/usr/libexec/PlistBuddy -c 'Print :Build' "$build_info")"
+# These values are used in filenames as well as Info.plist; reject unsafe input.
+if [[ ! "$app_version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' || ! "$app_build" =~ '^[0-9]+$' ]]; then
+    print -u2 'BuildInfo.plist must contain a numeric x.y.z Version and integer Build.'
+    exit 1
+fi
 # Xcode can cross-compile both slices on Intel; SwiftPM combines them with lipo.
 # Keep one bundle identifier for both architectures and future updates.
 build_args=(--disable-sandbox --product VoiceMemoArchiver -c release --arch arm64 --arch x86_64)
@@ -54,18 +62,30 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>Voice Memo Archiver</string>
 <key>CFBundleExecutable</key><string>VoiceMemoArchiver</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.3</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>0.0.0</string>
+<key>CFBundleVersion</key><string>0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $app_build" "$app_path/Contents/Info.plist"
 # Certificate and private-key access stays in macOS codesign/Keychain.
 # The default designated requirement is retained; no privacy checks are weakened.
 /usr/bin/codesign --force --options runtime --sign "$signing_identity" --identifier local.voicememoarchiver.app "$app_path"
 /usr/bin/codesign --verify --strict --all-architectures "$app_path"
-/usr/bin/ditto -c -k --keepParent --norsrc "$app_path" "$PWD/.build/Voice Memo Archiver.zip"
+{
+    print "Voice Memo Archiver $app_version — Build $app_build"
+    print ''
+    cat distribution/'Read Me First.txt'
+} > "$build_folder/Read Me First.txt"
+versioned_zip="$PWD/.build/Voice Memo Archiver-$app_version-build$app_build.zip"
+# Pack the app and instructions at the ZIP root, with no extra enclosing folder.
+/usr/bin/ditto -c -k --norsrc "$build_folder" "$versioned_zip"
+cp "$versioned_zip" "$PWD/.build/Voice Memo Archiver.zip"
 print -r -- "$build_folder" > "$PWD/.build/app-build-folder.txt"
+print "Version: $app_version (Build $app_build)"
+print "Versioned ZIP: $versioned_zip"
 print "Architectures: $(/usr/bin/lipo -archs "$app_path/Contents/MacOS/VoiceMemoArchiver")"
 print "Verified app: $app_path"
 print "ZIP: $PWD/.build/Voice Memo Archiver.zip"

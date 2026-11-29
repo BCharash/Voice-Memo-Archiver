@@ -1,0 +1,39 @@
+INSTALLING VOICE MEMO ARCHIVER
+
+Requires macOS 15 or later. Supports Apple Silicon and Intel Macs.
+Xcode, Terminal commands and an Apple Developer membership are not needed to run it.
+
+1. Double-click the ZIP to extract it.
+2. Drag Voice Memo Archiver.app into Applications.
+3. Open it from Applications.
+4. If macOS says the developer cannot be verified or Apple cannot check the app:
+   after trying to open it, go to System Settings > Privacy & Security and use
+   Open Anyway, then confirm Open. Do this only for the copy you expected from
+   its sender. This private-test app is certificate-signed but is not notarized.
+   If macOS reports malware or a damaged app, stop and contact the sender.
+5. Go to System Settings > Privacy & Security > Full Disk Access.
+   Click +, select Voice Memo Archiver in Applications, and turn its switch on.
+6. Quit Voice Memo Archiver completely with Command-Q and reopen it.
+7. Open Apple's Voice Memos app and allow recordings to sync locally.
+   Archiver loads automatically; use Refresh if you opened Voice Memos later.
+8. Start with one or two recordings. Use the play button to listen and the pencil
+   to edit the exported filename. Original Voice Memos titles stay unchanged.
+9. Choose Destination, select a folder, then Preview Selected. Review exclusions,
+   warnings and filenames before clicking Export Recordings.
+10. Review the verified/failed counts and play the exported copies. Audio files
+    are saved directly into the folder you chose. Existing files are preserved.
+
+THE APP AND UPDATES
+
+The bottom-right corner shows the version and build number. Include both when
+reporting a problem, along with the error text. Avoid sending private recordings
+or titles unless you intentionally want to share them.
+
+For a later update, finish any export, quit the app, unzip the new download, and
+replace the app in Applications. Keep the same install location. Permission may
+need granting again if the signing identity changes. Initial Full Disk Access
+approval is required on every recipient's Mac; the app cannot grant it itself.
+
+Processing and verification are local. macOS manages iCloud uploads separately.
+Compatibility with other Voice Memos database layouts is still being tested.
+For opening guidance: https://support.apple.com/en-us/102445

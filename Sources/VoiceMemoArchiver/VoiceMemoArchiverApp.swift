@@ -466,6 +466,8 @@ struct ArchiveWindow: View {
                 Button("Stop Export") { model.cancel() }
             }
             Spacer()
+            Text(AppBuild.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .textSelection(.enabled).help("Version and build number")
         }.padding(12).background(.bar)
     }
     private func duration(_ seconds: Double?) -> String {
