@@ -17,12 +17,16 @@ final class FilenameLabModel: ObservableObject {
     @Published var backend: LabBackend = .cpu
     @Published var comparisons: [LabTranscript] = []
     @Published var resident = false
+    @Published var suggestions: [FilenameSuggestion] = []
+    @Published var suggestionDrafts: [SuggestionMethod: String] = [:]
+    @Published var currentFilename = ""
+    @Published var appliedMessage: String?
     private var task: Task<Void, Never>?
     private var cancellation: LabCancellation?
     private var operation = UUID()
     private var reader = LibraryReader()
 
-    func select(_ entry: InventoryEntry, reader: LibraryReader) throws {
+    func select(_ entry: InventoryEntry, reader: LibraryReader, currentFilename: String) throws {
         guard !busy else { throw LabError("The lab is already working on a recording. Cancel or let it finish first.") }
         guard entry.recording.status == .active, entry.audioDuration != nil, entry.issues.isEmpty else {
             throw LabError("Choose an active recording that passed the local audio checks.")
@@ -31,6 +35,8 @@ final class FilenameLabModel: ObservableObject {
             throw LabError("Choose a recording of 30 minutes or less for this first lab checkpoint.")
         }
         self.reader = reader; recording = entry.recording
+        self.currentFilename = currentFilename
+        suggestions = []; suggestionDrafts = [:]; appliedMessage = nil
         transcript = nil; comparisons = []; problem = nil; fraction = nil
         phase = "Ready for a one-recording transcription test."
         Task { available = await ModelStore.shared.isAvailable() }
@@ -58,10 +64,11 @@ final class FilenameLabModel: ObservableObject {
             busy = false; downloading = false; fraction = nil; task = nil
         }
     }
-    func analyze() {
+    func analyze(scope: LabScope) {
         guard !busy, available, let recording else { return }
         begin("Preparing analysis…", download: false)
         transcript = nil
+        appliedMessage = nil
         let id = operation
         let language = language
         let backend = backend
@@ -71,7 +78,7 @@ final class FilenameLabModel: ObservableObject {
                 let audio = try reader.playbackURL(for: recording)
                 let model = await ModelStore.shared.modelURL
                 let result = try await withTaskCancellationHandler(operation: {
-                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, cancellation: flag) { progress in
+                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, scope: scope, cancellation: flag) { progress in
                         Task { @MainActor in
                             guard self.operation == id else { return }
                             switch progress {
@@ -83,10 +90,20 @@ final class FilenameLabModel: ObservableObject {
                         }
                     }
                 }, onCancel: { flag.cancel() })
+                let title = recording.title ?? ""
+                let generated = await Task.detached {
+                    FilenameSuggestions.make(text: result.text, originalTitle: title, scope: scope)
+                }.value
+                try Task.checkCancellation()
+                for suggestion in generated {
+                    suggestions.removeAll { $0.method == suggestion.method }
+                    suggestions.append(suggestion)
+                    suggestionDrafts[suggestion.method] = suggestion.filename ?? ""
+                }
                 transcript = result; resident = true
                 comparisons.append(result)
                 if comparisons.count > 6 { comparisons.removeFirst() }
-                phase = result.text.isEmpty ? "No transcript was returned. Nothing has been renamed." : "Transcription complete. Compare the text with the audio."
+                phase = result.text.isEmpty ? "No transcript was returned. Nothing has been renamed." : "Suggestions ready. Compare the three approaches and edit before using a name."
             } catch { handle(error) }
             operation = UUID()
             resident = await WhisperEngine.shared.isResident
@@ -119,6 +136,7 @@ final class FilenameLabModel: ObservableObject {
 
 struct FilenameLabPanel: View {
     @ObservedObject var lab: FilenameLabModel
+    let applyFilename: (Recording, String) throws -> String
     @StateObject private var playback = AudioPlaybackModel.shared
     @State private var showingPlayback = false
     @Environment(\.dismiss) private var dismiss
@@ -127,11 +145,13 @@ struct FilenameLabPanel: View {
             HStack {
                 Label("Filename Lab", systemImage: "flask").font(.title2.bold())
                 Spacer()
-                Text("Checkpoint 1 · Transcription").font(.caption).foregroundStyle(.secondary)
+                Text("Three-way filename lab").font(.caption).foregroundStyle(.secondary)
                 Button("Done") { dismiss() }.disabled(lab.busy)
             }
-            Text("First we check what the model hears. Category, date handling and filename suggestions come in later checkpoints.")
+            Text("Compare opening sentences, the first 30 seconds, and the full transcript. Suggestions use transcript wording; they are editable and applied only when you choose.")
                 .font(.callout).foregroundStyle(.secondary)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
             if let recording = lab.recording {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -164,7 +184,10 @@ struct FilenameLabPanel: View {
                 }.frame(width: 300).disabled(lab.busy)
                 Spacer()
                 if lab.busy { Button("Cancel") { lab.cancel() } }
-                else { Button("Analyze Recording") { lab.analyze() }.buttonStyle(.borderedProminent).disabled(!lab.available) }
+                else {
+                    Button("Analyze First 30 s") { lab.analyze(scope: .opening) }.disabled(!lab.available)
+                    Button("Analyze Full Recording") { lab.analyze(scope: .full) }.buttonStyle(.borderedProminent).disabled(!lab.available)
+                }
             }
             Picker("Processing", selection: $lab.backend) {
                 ForEach(LabBackend.allCases) { backend in Text(backend.rawValue).tag(backend) }
@@ -192,13 +215,14 @@ struct FilenameLabPanel: View {
                     }.fontWeight(.semibold)
                     ForEach(Array(lab.comparisons.enumerated()), id: \.offset) { _, run in
                         GridRow {
-                            Text("\(run.requestedBackend.rawValue) · \(run.detectedLanguage) · \(run.reusedModel ? "resident" : "loaded")")
+                            Text("\(run.scope == .opening ? "30 s" : "Full") · \(run.requestedBackend.rawValue) · \(run.detectedLanguage) · \(run.reusedModel ? "resident" : "loaded")")
                             Text(seconds(run.preparationSeconds)); Text(seconds(run.modelLoadSeconds))
                             Text(seconds(run.transcriptionSeconds)); Text(seconds(run.elapsedSeconds))
                         }
                     }
                 }.font(.caption.monospacedDigit())
             }
+            suggestionCards
             if let transcript = lab.transcript {
                 Text(transcript.backendStatus).font(.caption.bold())
                 Text(String(format: "Audio %.1f s · Analysis %.1f s · Language %@ · %@", transcript.audioSeconds, transcript.elapsedSeconds,
@@ -215,16 +239,55 @@ struct FilenameLabPanel: View {
                             }
                         }
                     }.padding(14)
-                }.background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                }.frame(minHeight: 180, idealHeight: 230, maxHeight: 300).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
             } else {
                 ContentUnavailableView("Transcript will appear here", systemImage: "text.alignleft",
                     description: Text("No audio, transcript or filename is uploaded to an AI service. Transcripts stay in this lab view; export names are unchanged."))
+            }
+            }
             }
             Text(AppBuild.label).font(.caption).foregroundStyle(.secondary)
         }.padding(24).frame(width: 840, height: 760)
         .interactiveDismissDisabled(lab.busy)
         .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .onDisappear { playback.stop() }
+    }
+    private var suggestionCards: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Current archive filename: \(lab.currentFilename)").font(.callout).textSelection(.enabled)
+            Text("Opening sentences uses the first two meaningful sentences within the 30-second clip. Generated names omit dates and UUIDs. Dream/Interview and other introductory categories are retained when recognized. These are extractive titles, not AI summaries.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(SuggestionMethod.allCases) { method in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(method.rawValue).font(.headline)
+                    if let suggestion = lab.suggestions.first(where: { $0.method == method }) {
+                        if suggestion.filename != nil {
+                            HStack {
+                                TextField("Suggested archive filename", text: Binding(
+                                    get: { lab.suggestionDrafts[method] ?? "" },
+                                    set: { lab.suggestionDrafts[method] = $0 }))
+                                    .textFieldStyle(.roundedBorder)
+                                Button("Use Filename") {
+                                    guard let recording = lab.recording else { return }
+                                    do {
+                                        let name = lab.suggestionDrafts[method] ?? ""
+                                        let actual = try applyFilename(recording, name)
+                                        lab.currentFilename = actual
+                                        lab.suggestionDrafts[method] = actual
+                                        lab.appliedMessage = "Archive filename updated. Preview before exporting."
+                                    } catch { lab.problem = error.localizedDescription }
+                                }.disabled(lab.busy || (lab.suggestionDrafts[method] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                            DisclosureGroup("Source wording") { Text(suggestion.evidence).font(.caption).textSelection(.enabled) }
+                        } else { Text(suggestion.evidence).font(.caption).foregroundStyle(.secondary) }
+                    } else {
+                        Text(method == .full ? "Run Analyze Full Recording to generate this suggestion." : "Run Analyze First 30 s to generate this suggestion.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(12).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            }
+            if let message = lab.appliedMessage { Text(message).font(.callout) }
+        }
     }
     private func play(_ recording: Recording, at seconds: Double = 0) {
         do { try playback.open(recording, reader: LibraryReader()); playback.seek(seconds); showingPlayback = true }

@@ -52,6 +52,7 @@ private final class BackendEvidence: @unchecked Sendable {
 }
 
 public struct LabTranscript: Sendable {
+    public let scope: LabScope
     public let segments: [TranscriptSegment]
     public let detectedLanguage: String
     public let audioSeconds: Double
@@ -89,7 +90,7 @@ public actor WhisperEngine {
         if let context { whisper_free(context) }
         context = nil; loadedURL = nil; loadedBackend = nil
     }
-    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, cancellation: LabCancellation,
+    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cancellation: LabCancellation,
                            progress: @escaping @Sendable (LabProgress) -> Void = { _ in }) async throws -> LabTranscript {
         guard !processing else { throw LabError("The lab already has an active analysis.") }
         processing = true
@@ -98,8 +99,9 @@ public actor WhisperEngine {
         if cancellation.isCancelled { throw CancellationError() }
         let sourceBefore = try FileManager.default.attributesOfItem(atPath: audio.path)
         let start = ProcessInfo.processInfo.systemUptime
-        let samples = try await AudioDecoder.samples(from: audio, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
+        let decoded = try await AudioDecoder.samples(from: audio, limitSeconds: scope == .opening ? 30 : nil, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
         if cancellation.isCancelled { throw CancellationError() }
+        let samples = Array(decoded.prefix(scope.sampleCount(available: decoded.count, rate: AudioDecoder.sampleRate)))
         let prepared = ProcessInfo.processInfo.systemUptime
         let reused = context != nil && loadedURL == model && loadedBackend == backend
         let loadingStart = ProcessInfo.processInfo.systemUptime
@@ -176,7 +178,7 @@ public actor WhisperEngine {
         }
         let languageID = whisper_full_lang_id(context)
         let detected = whisper_lang_str(languageID).map { String(cString: $0) } ?? "unknown"
-        return LabTranscript(segments: segments, detectedLanguage: detected,
+        return LabTranscript(scope: scope, segments: segments, detectedLanguage: detected,
             audioSeconds: Double(samples.count) / AudioDecoder.sampleRate,
             elapsedSeconds: ProcessInfo.processInfo.systemUptime - start, reusedModel: reused,
             requestedBackend: backend, backendStatus: backendStatus,

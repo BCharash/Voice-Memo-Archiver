@@ -469,3 +469,68 @@ Add CPU and Metal lab options with separate timings (build 13)
 - Enable the Metal lab path for Apple Silicon with explicit Intel CPU fallback
 - Use conventional attention and validate timing, reuse and fallback behavior
 ```
+
+
+## Three filename suggestions (0.5.0, Build 14)
+
+The Filename Lab now produces editable, local, extractive titles. It reuses the
+existing Base model download; no second title model or remote AI service is used.
+These are transcript-wording suggestions, not generative summaries. Their quality
+needs testing on the user's recordings, especially whether 30 seconds is enough.
+
+1. Select a recording and open **Filename Lab…**. The current archive filename
+   remains visible and is unchanged until you explicitly apply a suggestion.
+2. Choose the language and **Analyze First 30 s**. Audio decoding and Whisper
+   inference stop at 30 seconds (or the end of a shorter recording). This fills:
+   - **Opening sentences**: words from the first two meaningful sentences within
+     that clip, skipping introductory category/date boilerplate.
+   - **Opening 30 seconds**: a representative sentence selected using recurring
+     content words across the entire short transcript.
+3. **Analyze Full Recording** fills **Full transcript**, ranking sentences using
+   recurring content words across the complete transcript. The two short results
+   remain visible. For recordings under 30 seconds, results can naturally match.
+4. Expand **Source wording** to review the selected text. Edit a proposal, then
+   **Use Filename** to save it as the recording's archive-only filename draft.
+   No audio is exported at this step. Standard sanitization, preview/collision
+   checks and no-overwrite export still apply. Voice Memos titles stay unchanged.
+
+Recognized introductory categories include Dream, Interview/Interviewing, Field
+Notes, Oral History, Press Conference, Briefing, Dispatch, Report/Reporting,
+Commentary and Journal/Diary, with a few Portuguese equivalents. A source-title
+category is a secondary hint, including after a numeric date prefix. Incidental
+mentions later in a story do not establish its category. This is a finite rule
+set, not a universal language classifier.
+
+Generated titles omit numeric dates, English/Portuguese month and weekday words,
+and supported spelled-out day numbers rather than inserting or inferring a date.
+This avoids repeating dates when Memora supplies its date prefix. It may remove
+meaningful date-related wording; review and edit the proposals. Existing/manual
+filenames are not automatically stripped or changed. No UUID suffix is added.
+Empty/boilerplate-only speech produces no invented title. Names use up to eight
+content words with an optional category and a bounded length.
+
+The current 30-minute recording limit still applies to this lab. Scope and
+separate timing fields identify short and full runs. The Intel CPU fallback and
+Apple Silicon Metal testing caveat from Build 13 remain. Suggestions/transcripts
+stay in memory; only explicitly applied filename drafts persist locally.
+
+GitHub commit summary:
+
+```text
+Add three editable filename suggestion methods (build 14)
+
+- Compare opening sentences, first 30 seconds and full transcript
+- Bound short audio decoding and inference to 30 seconds
+- Preserve introductory categories and omit duplicate date wording
+- Show source evidence and apply archive names only on explicit selection
+- Test title extraction, scope boundaries and unchanged source audio
+```
+
+
+Build 14 validation: all 43 tests passed on Intel, including synthetic category
+and repeated-date fixtures, a later recurring full-document topic, insufficient
+speech, exact 30-second sample limits, and reading only the first 30 seconds of
+a 31-second WAV without changing its bytes. Public 11-second Whisper inference
+passed for full and opening scopes with resident model reuse. No personal audio
+was used. Filename usefulness and the native three-card interaction still need
+user acceptance; these checks do not establish semantic title quality.

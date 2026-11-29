@@ -38,6 +38,23 @@ final class TranscriptionCoreTests: XCTestCase {
         do { _ = try await AudioDecoder.samples(from: url, cancelled: { true }); XCTFail("Expected cancellation") }
         catch { XCTAssertTrue(error is CancellationError) }
     }
+    func testDecoderTimeRangeStopsBeforeTheRestOfRecording() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 31 * 16_000)!
+            buffer.frameLength = 31 * 16_000
+            for frame in 0..<Int(buffer.frameLength) { buffer.floatChannelData![0][frame] = frame < 30 * 16_000 ? 0.2 : 0.8 }
+            try file.write(from: buffer)
+        }
+        let before = try Data(contentsOf: url)
+        let samples = try await AudioDecoder.samples(from: url, limitSeconds: 30, cancelled: { false })
+        XCTAssertEqual(samples.count, 30 * 16_000, accuracy: 4)
+        XCTAssertLessThan(samples.max() ?? 1, 0.3)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+    }
     func testModelStateDoesNotCreateFoldersOrClaimDownload() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ModelStore(directory: directory)
@@ -105,6 +122,11 @@ final class TranscriptionCoreTests: XCTestCase {
         XCTAssertFalse(cpuAgain.reusedModel)
         XCTAssertEqual(cpuAgain.backendStatus, "CPU")
         print("BACKEND COMPARISON: CPU warm transcribe \(second.transcriptionSeconds)s; Metal warm transcribe \(metalWarm.transcriptionSeconds)s; \(metal.backendStatus)")
+        let opening = try await engine.transcribe(audio: URL(fileURLWithPath: audioPath), model: URL(fileURLWithPath: modelPath), scope: .opening, cancellation: LabCancellation())
+        XCTAssertEqual(opening.scope, .opening)
+        XCTAssertTrue(opening.reusedModel)
+        XCTAssertLessThanOrEqual(opening.audioSeconds, 30)
+        XCTAssertTrue(opening.text.lowercased().contains("country"))
         let flag = LabCancellation(); flag.cancel()
         do {
             _ = try await engine.transcribe(audio: URL(fileURLWithPath: audioPath), model: URL(fileURLWithPath: modelPath), cancellation: flag)

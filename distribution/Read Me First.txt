@@ -65,3 +65,19 @@ options are included in this app and use your existing Base model download.
 Metal acceleration is offered for Apple Silicon. The bundled framework failed
 Intel GPU qualification, so this build explicitly uses CPU on Intel even when
 Metal is selected. Apple Silicon GPU behavior still needs on-device testing.
+
+
+THREE FILENAME SUGGESTIONS (BUILD 14)
+
+Select a recording and open Filename Lab. Analyze First 30 s fills two editable
+suggestions: Opening sentences and Opening 30 seconds. Analyze Full Recording
+fills the third, Full transcript, while retaining the first two. Try the short
+option first to see whether it is sufficient. Recordings must currently be no
+longer than 30 minutes. For audio under 30 seconds, suggestions may be identical.
+
+The app selects wording locally from Whisper's transcript; it does not download
+a second AI model or upload your audio. Recognized introductory labels such as
+Dream and Interview are retained. Generated names omit dates and UUIDs. Review
+Source wording, edit any suggestion, then choose Use Filename to apply it to the
+archive copy's name. This does not rename Voice Memos or export audio. Preview
+Selected remains necessary before export, including checks for duplicate names.

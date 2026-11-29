@@ -203,7 +203,11 @@ struct ArchiveWindow: View {
         }
         .task { model.start() }
         .onDisappear { playback.stop() }
-        .sheet(isPresented: $showingLab) { FilenameLabPanel(lab: lab) }
+        .sheet(isPresented: $showingLab) { FilenameLabPanel(lab: lab) { recording, name in
+            let safe = try ArchiveNaming.filename(for: recording, override: name)
+            model.setFilename(safe, for: recording)
+            return safe
+        } }
         .sheet(isPresented: $showingAccessHelp) { accessHelp }
         .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .alert("Voice Memo Archiver", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
@@ -356,7 +360,7 @@ struct ArchiveWindow: View {
                     Text(row.recording.status.rawValue).font(.caption).foregroundStyle(.secondary)
                     ForEach(row.issues, id: \.self) { Text($0).font(.caption) }
                     Button {
-                        do { playback.stop(); try lab.select(row, reader: model.reader); showingLab = true }
+                        do { playback.stop(); try lab.select(row, reader: model.reader, currentFilename: model.filename(for: row.recording)); showingLab = true }
                         catch { model.error = error.localizedDescription }
                     } label: { Label("Filename Lab…", systemImage: "flask") }
                     .disabled(lab.busy || row.recording.status != .active || row.audioDuration == nil || !row.issues.isEmpty)

@@ -7,7 +7,7 @@ public enum AudioDecoder {
     public static let maximumSeconds = 30.0 * 60
     /// AVAssetReader supplies consecutive, resampled PCM buffers without a mutable
     /// converter input callback. Only this recording's mono samples are retained.
-    public static func samples(from url: URL, cancelled: @escaping () -> Bool,
+    public static func samples(from url: URL, limitSeconds: Double? = nil, cancelled: @escaping () -> Bool,
                                progress: (Double) -> Void = { _ in }) async throws -> [Float] {
         if cancelled() { throw CancellationError() }
         let asset = AVURLAsset(url: url)
@@ -19,7 +19,10 @@ public enum AudioDecoder {
         guard duration.isFinite, duration > 0, duration <= maximumSeconds else {
             throw LabError("This first lab checkpoint supports recordings up to 30 minutes. Choose a shorter recording; audio is never silently truncated.")
         }
+        if let limitSeconds, !limitSeconds.isFinite || limitSeconds <= 0 { throw LabError("Invalid audio analysis limit.") }
+        let targetSeconds = min(duration, limitSeconds ?? duration)
         let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: targetSeconds, preferredTimescale: 16_000))
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
@@ -32,7 +35,7 @@ public enum AudioDecoder {
         guard reader.startReading() else { throw LabError("Could not start reading local audio: \(reader.error?.localizedDescription ?? "unknown decoder error")") }
         defer { if reader.status == .reading { reader.cancelReading() } }
         var samples: [Float] = []
-        samples.reserveCapacity(Int(duration * sampleRate) + 4096)
+        samples.reserveCapacity(Int(targetSeconds * sampleRate) + 4096)
         var lastPercent = -1
         while let buffer = output.copyNextSampleBuffer() {
             if cancelled() { throw CancellationError() }
@@ -56,7 +59,7 @@ public enum AudioDecoder {
             guard samples.count <= Int(maximumSeconds * sampleRate) + 4096 else {
                 throw LabError("Decoded audio exceeds the lab limit.")
             }
-            let fraction = min(1, Double(samples.count) / (duration * sampleRate))
+            let fraction = min(1, Double(samples.count) / (targetSeconds * sampleRate))
             let percent = Int(fraction * 100)
             if percent != lastPercent { lastPercent = percent; progress(fraction) }
         }
