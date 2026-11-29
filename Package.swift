@@ -8,9 +8,12 @@ let package = Package(
         .executable(name: "VoiceMemoArchiver", targets: ["VoiceMemoArchiver"])
     ],
     targets: [
+        .binaryTarget(name: "whisper", url: "https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-v1.8.2-xcframework.zip", checksum: "3ffeec1df254d908f01ee3d87bf0aedb8fbc8f29cbf50dc8702741bb85381385"),
+        .target(name: "TranscriptionCore", dependencies: ["whisper"]),
         .systemLibrary(name: "CSQLite"),
         .target(name: "InventoryCore", dependencies: ["CSQLite"]),
-        .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore"], resources: [.process("Resources")]),
-        .testTarget(name: "InventoryCoreTests", dependencies: ["InventoryCore", "CSQLite"])
+        .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore", "TranscriptionCore"], resources: [.process("Resources")]),
+        .testTarget(name: "InventoryCoreTests", dependencies: ["InventoryCore", "CSQLite"]),
+        .testTarget(name: "TranscriptionCoreTests", dependencies: ["TranscriptionCore"])
     ]
 )

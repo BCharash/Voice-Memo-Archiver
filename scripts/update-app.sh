@@ -36,7 +36,7 @@ fi
 ./scripts/build-app.sh
 built_folder="$(cat .build/app-build-folder.txt)"
 built_app="$built_folder/Voice Memo Archiver.app"
-/usr/bin/codesign --verify --strict --all-architectures "$built_app"
+/usr/bin/codesign --verify --deep --strict --all-architectures "$built_app"
 # Stage beside the installed app so final moves stay on the same volume.
 stage="$(mktemp -d "$install_dir/.voice-memo-update.XXXXXX")"
 previous="$stage/Previous.app"
@@ -62,13 +62,13 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 /usr/bin/ditto --norsrc "$built_app" "$stage/Voice Memo Archiver.app"
-/usr/bin/codesign --verify --strict --all-architectures "$stage/Voice Memo Archiver.app"
+/usr/bin/codesign --verify --deep --strict --all-architectures "$stage/Voice Memo Archiver.app"
 # Check again after building in case the app was opened while we waited.
 ensure_app_closed
 if [[ -e "$installed_app" ]]; then /bin/mv "$installed_app" "$previous"; fi
 /bin/mv "$stage/Voice Memo Archiver.app" "$installed_app"
 new_installed=1
-/usr/bin/codesign --verify --strict --all-architectures "$installed_app"
+/usr/bin/codesign --verify --deep --strict --all-architectures "$installed_app"
 finished=1
 print "Updated: $installed_app"
 if [[ "${VOICE_MEMO_NO_OPEN:-0}" != '1' ]]; then /usr/bin/open "$installed_app"; fi

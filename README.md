@@ -366,3 +366,57 @@ Use the valley waveform for the app icon and graphical V
 - Retain the script lettering and Memora Me graphic
 - Hide the redundant plain window title
 ```
+
+
+## Filename Lab checkpoint 1 (0.4.0, Build 12)
+
+Click a recording row, then **Filename Lab…** in its details. This isolated lab
+currently tests transcription; it does not generate or apply filenames. Choose a
+short recording first, click **Download Model**, then **Analyze Recording**.
+English is the default; Portuguese and automatic detection are also offered.
+Use **Listen** or a transcript timestamp to compare the audio with the text.
+Analysis is limited to one active, locally validated, single-track recording of
+30 minutes or less. Longer audio is rejected rather than truncated.
+
+The optional multilingual Whisper Base download is about 148 MB and is checked
+against its pinned size and SHA-256 before saving and loading. It lives in
+`~/Library/Application Support/VoiceMemoArchiver/FilenameLab/Models`, separate from
+archives. It stays on disk between launches. The loaded model is reused between
+analyses; **Release Model** frees it from memory. **Cancel** stops the current job.
+Transcripts stay in app memory and are cleared when another recording is chosen.
+No recording, title or transcript is uploaded; only the public model is downloaded.
+Archive filenames and exports are unchanged by the lab.
+
+The checksum-pinned official whisper.cpp v1.8.2 XCFramework is embedded and signed
+with the app; its MIT license is bundled. This checkpoint uses a CPU baseline,
+not a GPU speed claim. SwiftPM command-line builds disable Keychain and netrc
+credentials because all dependencies are public. If Xcode separately asks for
+access to a github.com credential, deny it; the build script does not need that
+credential. A codesign request for the existing Apple Development private key is
+a separate signing operation.
+
+Validation on the Intel test Mac: all 36 tests passed, including conversion of
+48 kHz stereo to 16 kHz mono, AAC M4A decoding with unchanged source bytes,
+integrity failures, cancellation entering inference, and real Base
+inference on whisper.cpp's public 11-second JFK sample. One run took 29.3 seconds
+including cold initialization, then 7.0 seconds reusing the model. These are sample
+measurements, not a speed guarantee. No personal recordings were used. The extracted ZIP passed nested signature
+verification; both app and framework contain Intel and Apple Silicon slices, and
+the extracted framework loads on Intel. Apple
+Silicon runtime behavior and native lab interaction still need device acceptance.
+
+Later checkpoints will handle Dream/Interview and journalistic categories,
+spoken dates and duplicate date representations, and separate opening-sentence
+and whole-recording filename proposals. Those rules are not implemented yet.
+
+GitHub commit summary:
+
+```text
+Add a local Whisper Base transcription lab (v0.4.0 build 12)
+
+- Add one-recording transcription with timestamp playback and cancellation
+- Verify and cache the optional Base model, reusing it until released
+- Embed and sign the universal Whisper framework with the app
+- Disable GitHub credential access in public dependency builds
+- Add audio conversion, model integrity and offline inference checks
+```

@@ -44,7 +44,7 @@ if [[ ! "$app_version" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' || ! "$app_build" =~ '^[0-9
 fi
 # Xcode can cross-compile both slices on Intel; SwiftPM combines them with lipo.
 # Keep one bundle identifier for both architectures and future updates.
-build_args=(--disable-sandbox --product VoiceMemoArchiver -c release --arch arm64 --arch x86_64)
+build_args=(--disable-keychain --disable-netrc --disable-sandbox --product VoiceMemoArchiver -c release --arch arm64 --arch x86_64)
 swift build "${build_args[@]}"
 bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
 /usr/bin/lipo "$bin_path/VoiceMemoArchiver" -verify_arch arm64 x86_64
@@ -54,6 +54,15 @@ app_path="$build_folder/Voice Memo Archiver.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/VoiceMemoArchiver" "$app_path/Contents/MacOS/VoiceMemoArchiver"
 cp .build/AppIcon.icns "$app_path/Contents/Resources/AppIcon.icns"
+# The checksum-pinned Whisper XCFramework is dynamically linked. Embed and
+# re-sign its universal macOS framework with our identity for library validation.
+framework_source="$PWD/.build/artifacts/voice memo archiver/whisper/whisper.xcframework/macos-arm64_x86_64/whisper.framework"
+/usr/bin/lipo "$framework_source/whisper" -verify_arch arm64 x86_64
+mkdir -p "$app_path/Contents/Frameworks"
+/usr/bin/ditto --norsrc "$framework_source" "$app_path/Contents/Frameworks/whisper.framework"
+if ! /usr/bin/otool -l "$app_path/Contents/MacOS/VoiceMemoArchiver" | /usr/bin/grep -Fq 'path @executable_path/../Frameworks '; then
+    /usr/bin/install_name_tool -add_rpath '@executable_path/../Frameworks' "$app_path/Contents/MacOS/VoiceMemoArchiver"
+fi
 /usr/bin/ditto --norsrc "$bin_path/VoiceMemoArchiver_VoiceMemoArchiver.bundle" "$app_path/Contents/Resources/VoiceMemoArchiver_VoiceMemoArchiver.bundle"
 cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -75,8 +84,9 @@ PLIST
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $app_build" "$app_path/Contents/Info.plist"
 # Certificate and private-key access stays in macOS codesign/Keychain.
 # The default designated requirement is retained; no privacy checks are weakened.
+/usr/bin/codesign --force --options runtime --sign "$signing_identity" "$app_path/Contents/Frameworks/whisper.framework"
 /usr/bin/codesign --force --options runtime --sign "$signing_identity" --identifier local.voicememoarchiver.app "$app_path"
-/usr/bin/codesign --verify --strict --all-architectures "$app_path"
+/usr/bin/codesign --verify --deep --strict --all-architectures "$app_path"
 {
     print "Voice Memo Archiver $app_version — Build $app_build"
     print ''

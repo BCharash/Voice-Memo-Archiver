@@ -37,3 +37,17 @@ approval is required on every recipient's Mac; the app cannot grant it itself.
 Processing and verification are local. macOS manages iCloud uploads separately.
 Compatibility with other Voice Memos database layouts is still being tested.
 For opening guidance: https://support.apple.com/en-us/102445
+
+
+OPTIONAL FILENAME LAB — CHECKPOINT 1
+
+Click a recording row, then Filename Lab in its details. Download Model once
+(about 148 MB), choose the spoken language, and Analyze Recording. Start with a
+short recording; this checkpoint supports up to 30 minutes. Listen or click a
+transcript timestamp to compare what Whisper heard. You can cancel analysis or
+release the loaded model from memory. The downloaded model is kept for next time.
+
+This first checkpoint checks transcription only. Filename suggestions come later.
+It does not change recording titles or archive filenames. Audio and transcripts
+stay on your Mac; the optional public model download requires internet initially.
+No GitHub account or login is required.
