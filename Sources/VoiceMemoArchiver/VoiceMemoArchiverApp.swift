@@ -19,6 +19,8 @@ struct RecordingRow: Identifiable {
 
 @MainActor
 final class ArchiveModel: ObservableObject {
+    @Published var filenameDrafts: [UUID: String] = FilenameDraftStore().load()
+    private var didStart = false
     @Published var entries: [InventoryEntry] = []
     @Published var folders: [Int64: String] = [:]
     @Published var checked: Set<Int64> = []
@@ -27,7 +29,7 @@ final class ArchiveModel: ObservableObject {
     @Published var parent: URL?
     @Published var plan: AllYearsArchivePreview?
     @Published var busy = false
-    @Published var message = "Open Voice Memos, then load your library."
+    @Published var message = "Preparing your library…"
     @Published var error: String?
     @Published var progress = 0.0
     @Published var result: ExportResult?
@@ -79,8 +81,32 @@ final class ArchiveModel: ObservableObject {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK { parent = panel.url; invalidate() }
     }
+    func start() {
+        guard !didStart else { return }
+        didStart = true
+        load()
+    }
+    func filename(for recording: Recording) -> String {
+        guard let id = recording.id else { return recording.title ?? "Untitled" }
+        return filenameDrafts[id] ?? ((try? ArchiveNaming.filename(for: recording)) ?? "")
+    }
+    func setFilename(_ name: String, for recording: Recording) {
+        guard let id = recording.id else { return }
+        filenameDrafts[id] = name
+        FilenameDraftStore().save(filenameDrafts)
+        invalidate()
+    }
+    func resetFilename(for recording: Recording) {
+        guard let id = recording.id else { return }
+        filenameDrafts.removeValue(forKey: id)
+        FilenameDraftStore().save(filenameDrafts)
+        invalidate()
+    }
     func load() {
-        busy = true; invalidate(); checked.removeAll()
+        guard !busy else { return }
+        let previous = entries
+        let selection = checked
+        busy = true; invalidate()
         message = "Reading library and checking local audio…"
         let reader = reader
         Task {
@@ -89,6 +115,7 @@ final class ArchiveModel: ObservableObject {
                     let inventory = try await Inventory.scan(reader)
                     return (inventory.entries, try reader.folderNames())
                 }.value
+                checked = LibrarySelection.refreshed(previous: previous, checked: selection, current: value.0)
                 entries = value.0; folders = value.1
                 message = "\(entries.filter { $0.recording.status == .active }.count) active recordings · library loaded"
             } catch { self.error = error.localizedDescription; message = "Library could not be loaded." }
@@ -98,11 +125,11 @@ final class ArchiveModel: ObservableObject {
     func preview() {
         guard let destination else { error = "Choose a destination folder."; return }
         busy = true; result = nil; message = "Preparing your archive preview…"
-        let selection = selected; let reader = reader
+        let selection = selected; let reader = reader; let filenames = filenameDrafts
         Task {
             do {
                 plan = try await Task.detached {
-                    try AllYearsArchivePreview.make(entries: selection, destination: destination, reader: reader, layout: .direct)
+                    try AllYearsArchivePreview.make(entries: selection, destination: destination, reader: reader, layout: .direct, filenames: filenames)
                 }.value
                 message = "Preview ready. Review the selection and exclusions before exporting."
             } catch { self.error = error.localizedDescription; message = "Preview could not be prepared." }
@@ -112,9 +139,9 @@ final class ArchiveModel: ObservableObject {
     func export() {
         guard let plan, let destination else { return }
         busy = true; progress = 0; message = "Copying and verifying your recordings…"
-        let selection = selected; let reader = reader
+        let selection = selected; let reader = reader; let filenames = filenameDrafts
         let task = Task.detached {
-            try FileExporter.exportSelection(plan, entries: selection, destination: destination, reader: reader, layout: .direct) { done, total in
+            try FileExporter.exportSelection(plan, entries: selection, destination: destination, reader: reader, layout: .direct, filenames: filenames) { done, total in
                 Task { @MainActor in self.progress = total == 0 ? 0 : Double(done) / Double(total) }
             }
         }
@@ -139,6 +166,8 @@ final class ArchiveModel: ObservableObject {
 
 struct ArchiveWindow: View {
     @StateObject private var model = ArchiveModel()
+    @StateObject private var playback = AudioPlaybackModel.shared
+    @State private var showingPlayback = false
     @State private var focused: Int64?
     @State private var showingAccessHelp = false
     private let accent = Color.indigo
@@ -163,12 +192,15 @@ struct ArchiveWindow: View {
                     .labelStyle(.titleAndIcon)
             }
             ToolbarItem {
-                Button { model.load() } label: { Label("Load Library", systemImage: "arrow.clockwise") }
+                Button { playback.stop(); model.load() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .labelStyle(.titleAndIcon)
                     .disabled(model.busy)
             }
         }
+        .task { model.start() }
+        .onDisappear { playback.stop() }
         .sheet(isPresented: $showingAccessHelp) { accessHelp }
+        .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .alert("Voice Memo Archiver", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Open Full Disk Access Settings") { model.error = nil; openAccessSettings() }
             Button("OK") { model.error = nil }
@@ -179,7 +211,7 @@ struct ArchiveWindow: View {
             Label("Connect your Voice Memos library", systemImage: "lock.shield")
                 .font(.title2.bold())
             Text("macOS requires you to grant Full Disk Access. Voice Memo Archiver can open Settings, but cannot enable permission for you.")
-            Text("1. Open Full Disk Access settings.\n2. Add Voice Memo Archiver from Applications with the + button and turn it on.\n3. Quit this app with ⌘Q, reopen it, then click Load Library.")
+            Text("1. Open Full Disk Access settings.\n2. Add Voice Memo Archiver from Applications with the + button and turn it on.\n3. Quit this app with ⌘Q and reopen it. The library loads automatically.")
             Text("The old VoiceMemoInventory tool has been retired. If its entry remains in Full Disk Access, select it and click − to remove its permission.")
                 .font(.callout).foregroundStyle(.secondary)
             Text("Local development builds may need permission again after an update. Keep the app in Applications. Consistent certificate signing can preserve its identity across builds; it does not grant permission automatically.")
@@ -260,7 +292,7 @@ struct ArchiveWindow: View {
                 ContentUnavailableView {
                     Label("Start with your library", systemImage: "waveform")
                 } description: {
-                    Text("Open Voice Memos and let it sync, then click Load Library. If access is denied, grant Voice Memo Archiver Full Disk Access in System Settings and reopen it.")
+                    Text("Open Voice Memos and let it sync, then use Refresh to try again. If access is denied, grant Voice Memo Archiver Full Disk Access in System Settings and reopen it.")
                 }
             } else {
                 Table(model.visible, selection: $focused) {
@@ -268,9 +300,32 @@ struct ArchiveWindow: View {
                         Toggle("Select recording", isOn: Binding(get: { model.checked.contains(row.id) }, set: { model.toggle(row.id, $0) }))
                             .labelsHidden().disabled(row.entry.recording.status != .active)
                     }.width(28)
+                    TableColumn("Play") { row in
+                        Button {
+                            do {
+                                try playback.open(row.entry.recording, reader: model.reader)
+                                showingPlayback = true
+                            } catch { model.error = error.localizedDescription }
+                        } label: { Image(systemName: "play.circle.fill").font(.title3) }
+                            .buttonStyle(.borderless)
+                            .help("Play this recording")
+                            .accessibilityLabel("Play \(row.entry.recording.title ?? "recording")")
+                            .disabled(row.entry.recording.relativePath == nil)
+                    }.width(38)
                     TableColumn("Recording") { row in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(row.entry.recording.title ?? "Untitled").lineLimit(1)
+                            HStack {
+                                Text(row.entry.recording.title ?? "Untitled").lineLimit(1)
+                                Spacer(minLength: 0)
+                                if row.entry.recording.status == .active, row.entry.recording.id != nil {
+                                    Button { focused = row.id } label: { Image(systemName: "pencil") }
+                                        .buttonStyle(.borderless).help("Edit archive filename")
+                                        .accessibilityLabel("Edit archive filename for \(row.entry.recording.title ?? "recording")")
+                                }
+                            }
+                            if let id = row.entry.recording.id, let draft = model.filenameDrafts[id] {
+                                Text("Save as: \(draft)").font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(draft)
+                            }
                             if !row.entry.issues.isEmpty {
                                 Label("Needs review", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
                             }
@@ -294,6 +349,24 @@ struct ArchiveWindow: View {
                     Text(row.recording.title ?? "Untitled").font(.headline)
                     Text("\(row.recording.status.rawValue) · Row \(row.recording.row)").font(.caption).foregroundStyle(.secondary)
                     ForEach(row.issues, id: \.self) { Text($0).font(.caption) }
+                    if row.recording.status == .active, row.recording.id != nil {
+                        Text("Save as").font(.caption.bold()).padding(.top, 4)
+                        HStack {
+                            TextField("Archive filename", text: Binding(get: { model.filename(for: row.recording) }, set: { model.setFilename($0, for: row.recording) }))
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel("Archive filename")
+                            Button("Reset") { model.resetFilename(for: row.recording) }
+                                .disabled(row.recording.id.map { model.filenameDrafts[$0] == nil } ?? true)
+                        }
+                        if let actual = try? ArchiveNaming.filename(for: row.recording, override: row.recording.id.flatMap { model.filenameDrafts[$0] }) {
+                            Text("Will save as: \(actual)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        } else {
+                            Text("Enter a filename before exporting.").font(.caption).foregroundStyle(.orange)
+                        }
+                        Text("This changes the archive copy’s filename. Your Voice Memos title stays the same.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+
                 }.padding(14)
             }
         }.disabled(model.busy)
@@ -333,6 +406,13 @@ struct ArchiveWindow: View {
                             Spacer()
                             Text("\(year.plan.items.filter { $0.reasons.isEmpty }.count) ready").foregroundStyle(.secondary)
                         }.font(.caption)
+                    }
+                    DisclosureGroup("Filenames (\(model.candidates.count))") {
+                        ForEach(model.candidates, id: \.row) { item in
+                            Text(item.relativePath ?? "Unknown filename")
+                                .font(.caption).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     ForEach(model.exclusions, id: \.row) { item in
                         reviewItem(item, warning: false)

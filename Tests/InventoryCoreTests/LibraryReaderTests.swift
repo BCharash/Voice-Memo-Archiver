@@ -251,6 +251,19 @@ final class LibraryReaderTests: XCTestCase {
             let filenames = try FileManager.default.contentsOfDirectory(atPath: directTarget.path)
             XCTAssertEqual(filenames.count, 1)
             XCTAssertTrue(filenames[0].hasSuffix(".m4a"))
+            let namedTarget = target.appendingPathExtension("named")
+            try FileManager.default.createDirectory(at: namedTarget, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: namedTarget) }
+            let names = [record.id!: "Custom exported name.m4a"]
+            let named = try AllYearsArchivePreview.make(entries: [entry], destination: namedTarget, reader: reader, layout: .direct, filenames: names)
+            XCTAssertThrowsError(try FileExporter.exportSelection(named, entries: [entry], destination: namedTarget, reader: reader, layout: .direct))
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: namedTarget.path).isEmpty)
+            let namedResult = try FileExporter.exportSelection(named, entries: [entry], destination: namedTarget, reader: reader, layout: .direct, filenames: names)
+            XCTAssertEqual(namedResult.receipt.entries.first?.relativePath, "Custom exported name.m4a")
+            XCTAssertEqual(namedResult.receipt.entries.first?.title, "Test")
+            XCTAssertEqual(try Data(contentsOf: namedTarget.appendingPathComponent("Custom exported name.m4a")), bytes)
+            XCTAssertEqual(try reader.snapshot().first?.title, "Test")
+
 
             let staleTarget = target.appendingPathExtension("stale")
             let stale = try AllYearsArchivePreview.make(entries: [entry], destination: staleTarget, reader: reader)
@@ -275,6 +288,23 @@ final class LibraryReaderTests: XCTestCase {
             XCTAssertEqual(try reader.folderNames(), [7: "Audio Log", 8: "Folder 8"])
             XCTAssertEqual(try reader.snapshot().first?.folderID, 7)
             XCTAssertEqual(try reader.snapshot().first?.status, .active)
+        }
+    }
+
+    func testPlaybackRejectsUnsafeMissingAndSymlinkPaths() async throws {
+        try await withDatabase { root, database in
+            try execute(schema, on: database)
+            try execute("""
+                INSERT INTO ZCLOUDRECORDING (Z_PK, ZPATH) VALUES
+                    (1, '../outside.m4a'), (2, 'missing.m4a'), (3, 'link.m4a'), (4, 'local.m4a');
+                """, on: database)
+            let audio = root.appendingPathComponent("local.m4a")
+            try Data("fixture".utf8).write(to: audio)
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link.m4a"), withDestinationURL: audio)
+            let reader = LibraryReader(root: root)
+            let rows = try reader.snapshot().sorted { $0.row < $1.row }
+            for row in rows.prefix(3) { XCTAssertThrowsError(try reader.playbackURL(for: row)) }
+            XCTAssertEqual(try reader.playbackURL(for: rows[3]), audio)
         }
     }
 

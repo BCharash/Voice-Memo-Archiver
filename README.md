@@ -27,7 +27,7 @@ and press **⌘R**. The native app is the only executable product.
    `/Applications`, then select **Voice Memo Archiver.app**.
    Quit the app completely and reopen it after granting access. Xcode launches
    may instead need Full Disk Access for Xcode. Terminal's access is separate.
-3. Click **Load Library**. Browse **All Recordings**, **Years (UTC)**, source
+3. The library loads automatically on startup; use **Refresh** to rescan. Browse **All Recordings**, **Years (UTC)**, source
    **Voice Memos Folders**, or **Recently Deleted**. Source folders with unreadable
    names are shown by their numeric ID. Browsing never moves or renames sources.
 4. Search titles, check individual recordings or use **Select Visible**. Selection
@@ -179,3 +179,41 @@ with `VOICE_MEMO_SIGNING_IDENTITY`, just as for the build script. Ad hoc builds
 can still require manual Full Disk Access approval after replacement.
 
 Commit summary: `Add a one-command local app updater with rollback protection`.
+
+## Phase 1: startup, playback and archive naming (0.3.0)
+
+- Library loading starts once the window opens. Refresh preserves checked
+  recordings by database UUID, drops removed/deleted rows and keeps filename drafts.
+  Permission failures retain actionable access guidance rather than retrying endlessly.
+- Each recording has a small play button independent of export checkboxes. It opens
+  one shared audio player with play/pause, seeking, elapsed/total duration and
+  ten-second skip controls. Dismissing the player or refreshing stops playback.
+- Click a recording (or its pencil button) to edit **Save as** below the table.
+  The original title remains visible. Reset restores the default title/UUID name.
+  Edits are keyed by recording UUID in app-local preferences and survive refresh
+  and app restarts; they do not change Voice Memos or create destination sidecars.
+- Custom names can include or omit `.m4a`; output is always M4A. Unsafe characters
+  are sanitized, names are length-bounded and empty edits exclude that recording.
+  **Will save as** shows the actual name; preview's **Filenames** section lists
+  exact output names. Any edit invalidates the existing preview.
+- Case/Unicode filename conflicts are checked across all selected years in the
+  direct destination. Conflicting rows are excluded rather than renamed silently.
+  Export rebuilds the plan with the same drafts and refuses changed filenames.
+
+Validation: 28 synthetic tests passed, covering custom naming, cross-year
+collisions, draft storage/reset, refresh identity, safe playback paths and actual
+custom-name copy verification without changing source titles/bytes. Native
+startup, playback, seeking and draft persistence across app restarts still need
+on-device acceptance. Whisper suggestions remain a separate future phase.
+
+Suggested GitHub commit:
+
+```text
+Add startup loading, individual playback and editable archive filenames
+
+- Load the library automatically and preserve selections on refresh
+- Add an individual audio player with seeking and playback controls
+- Persist archive-only filename edits with reset and exact preview names
+- Detect naming conflicts across years and retain verified no-overwrite export
+- Add filename, refresh and playback-path validation tests
+```

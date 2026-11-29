@@ -372,6 +372,13 @@ public struct LibraryReader {
         }
     }
 
+    public func playbackURL(for recording: Recording) throws -> URL {
+        guard let path = recording.relativePath else { throw LibraryError("Recording has no local audio path.") }
+        let url = try sourceFile(path)
+        guard url.pathExtension.lowercased() == "m4a" else { throw LibraryError("Unsupported playback format.") }
+        return url
+    }
+
     func sourceFile(_ relativePath: String) throws -> URL {
         let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),

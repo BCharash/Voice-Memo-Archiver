@@ -64,11 +64,11 @@ public enum FileExporter {
     }
 
     public static func exportSelection(_ plan: AllYearsArchivePreview, entries: [InventoryEntry],
-                                       destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders,
+                                       destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders, filenames: [UUID: String] = [:],
                                        progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) throws -> ExportResult {
         // Rebuild the selected plan immediately before writing; stale UI eligibility
         // cannot bypass the current source checks or destination boundary validation.
-        let current = try AllYearsArchivePreview.make(entries: entries, destination: destination, reader: reader, layout: layout)
+        let current = try AllYearsArchivePreview.make(entries: entries, destination: destination, reader: reader, layout: layout, filenames: filenames)
         guard current.items.map(\.row).sorted() == plan.items.map(\.row).sorted() else {
             throw LibraryError("Selection changed; review a new preview.")
         }

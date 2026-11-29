@@ -17,15 +17,15 @@ public struct ArchivePreview {
     public let omittedDeleted: Int
     public let unknownDates: Int
 
-    public static func make(entries: [InventoryEntry], year: Int, destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders) throws -> ArchivePreview {
+    public static func make(entries: [InventoryEntry], year: Int, destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders, filenames: [UUID: String] = [:]) throws -> ArchivePreview {
         try make(entries: entries, year: year, destination: destination, sourceRoot: reader.root,
                  confirm: { try reader.confirmExportable($0) },
-                 warnings: { try reader.exportSourceReview(row: $0.row).warnings }, layout: layout)
+                 warnings: { try reader.exportSourceReview(row: $0.row).warnings }, layout: layout, filenames: filenames)
     }
 
     static func make(entries: [InventoryEntry], year: Int, destination: URL, sourceRoot: URL,
                      confirm: (Recording) throws -> Void = { _ in },
-                     warnings: (Recording) throws -> [String] = { _ in [] }, layout: ArchiveLayout = .yearFolders) throws -> ArchivePreview {
+                     warnings: (Recording) throws -> [String] = { _ in [] }, layout: ArchiveLayout = .yearFolders, filenames: [UUID: String] = [:]) throws -> ArchivePreview {
         guard (1900...9999).contains(year), destination.isFileURL else {
             throw LibraryError("Choose a valid year and local folder destination.")
         }
@@ -93,7 +93,16 @@ public struct ArchivePreview {
             if recording.status != .active { reasons.append("Unconfirmed active status") }
             var relative: String?
             if let id = recording.id {
-                let name = safeTitle(recording.title ?? "Recording") + " -- " + id.uuidString.lowercased() + ".m4a"
+                let name: String
+                do { name = try ArchiveNaming.filename(for: recording, override: filenames[id]) }
+                catch {
+                    reasons.append(error.localizedDescription)
+                    items.append(ArchivePreviewItem(row: recording.row, relativePath: nil, bytes: entry.bytes ?? 0, reasons: reasons, warnings: sourceWarnings))
+                    continue
+                }
+                if let draft = filenames[id], name != draft {
+                    sourceWarnings.append("Filename adjusted for safe saving: \(name)")
+                }
                 relative = (layout == .direct ? "" : "Voice Memos \(year)/") + name
                 let key = collisionKey(name)
                 if existing.contains(key) { reasons.append("Destination name already exists; preserve existing file") }
@@ -113,14 +122,14 @@ public struct ArchivePreview {
         value.precomposedStringWithCanonicalMapping.lowercased()
     }
 
-    private static func safeTitle(_ title: String) -> String {
+    static func safeTitle(_ title: String, byteLimit: Int = 160) -> String {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:<>\"|?*"))
         let cleaned = String(String.UnicodeScalarView(title.unicodeScalars.map { forbidden.contains($0) ? UnicodeScalar(95)! : $0 }))
         let trimmed = cleaned.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         // Bound UTF-8 bytes, leaving room for the full UUID and extension on common filesystems.
         var result = ""
         for character in trimmed {
-            guard result.utf8.count + String(character).utf8.count <= 160 else { break }
+            guard result.utf8.count + String(character).utf8.count <= byteLimit else { break }
             result.append(character)
         }
         if result.isEmpty { result = "Recording" }
@@ -143,15 +152,15 @@ public struct AllYearsArchivePreview {
     public let omittedDeleted: Int
     public var items: [ArchivePreviewItem] { years.flatMap { $0.plan.items } + unassigned }
 
-    public static func make(entries: [InventoryEntry], destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders) throws -> AllYearsArchivePreview {
+    public static func make(entries: [InventoryEntry], destination: URL, reader: LibraryReader, layout: ArchiveLayout = .yearFolders, filenames: [UUID: String] = [:]) throws -> AllYearsArchivePreview {
         try make(entries: entries, destination: destination, sourceRoot: reader.root,
                  confirm: { try reader.confirmExportable($0) },
-                 warnings: { try reader.exportSourceReview(row: $0.row).warnings }, layout: layout)
+                 warnings: { try reader.exportSourceReview(row: $0.row).warnings }, layout: layout, filenames: filenames)
     }
 
     static func make(entries: [InventoryEntry], destination: URL, sourceRoot: URL,
                      confirm: (Recording) throws -> Void = { _ in },
-                     warnings: (Recording) throws -> [String] = { _ in [] }, layout: ArchiveLayout = .yearFolders) throws -> AllYearsArchivePreview {
+                     warnings: (Recording) throws -> [String] = { _ in [] }, layout: ArchiveLayout = .yearFolders, filenames: [UUID: String] = [:]) throws -> AllYearsArchivePreview {
         // Validate destination even for an empty library or entirely undated rows.
         _ = try ArchivePreview.make(entries: [], year: 2001, destination: destination, sourceRoot: sourceRoot, layout: layout)
         var calendar = Calendar(identifier: .gregorian)
@@ -166,13 +175,29 @@ public struct AllYearsArchivePreview {
             let group = grouped[year, default: []]
             if let year, (1900...9999).contains(year) {
                 let plan = try ArchivePreview.make(entries: group, year: year, destination: destination,
-                    sourceRoot: sourceRoot, confirm: confirm, warnings: warnings, layout: layout)
+                    sourceRoot: sourceRoot, confirm: confirm, warnings: warnings, layout: layout, filenames: filenames)
                 years.append(YearArchivePreview(year: year, plan: plan))
             } else {
                 unassigned.append(contentsOf: group.map { entry in
                     ArchivePreviewItem(row: entry.recording.row, relativePath: nil, bytes: entry.bytes ?? 0,
                         reasons: entry.issues + ["Missing or unsupported UTC year; cannot assign archive folder"], warnings: [])
                 })
+            }
+        }
+        if layout == .direct {
+            let groupedPaths = Dictionary(grouping: years.flatMap { $0.plan.items }.filter { $0.relativePath != nil }) {
+                $0.relativePath!.precomposedStringWithCanonicalMapping.lowercased()
+            }
+            let collisions = Set(groupedPaths.filter { $0.value.count > 1 }.map(\.key))
+            years = years.map { year in
+                let items = year.plan.items.map { item -> ArchivePreviewItem in
+                    guard let path = item.relativePath,
+                          collisions.contains(path.precomposedStringWithCanonicalMapping.lowercased()) else { return item }
+                    return ArchivePreviewItem(row: item.row, relativePath: path, bytes: item.bytes,
+                        reasons: item.reasons + ["Duplicate planned destination across selected recordings"], warnings: item.warnings)
+                }
+                return YearArchivePreview(year: year.year, plan: ArchivePreview(items: items,
+                    destination: year.plan.destination, omittedDeleted: year.plan.omittedDeleted, unknownDates: year.plan.unknownDates))
             }
         }
         return AllYearsArchivePreview(years: years, unassigned: unassigned,
