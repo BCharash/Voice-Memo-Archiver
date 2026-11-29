@@ -329,8 +329,8 @@ Show build numbers and include recipient installation instructions
 
 ## Dock and Finder icon (0.3.5, Build 10)
 
-The supplied neon waveform/folder artwork is stored unchanged as
-`distribution/AppIcon.png`. `scripts/build-icon.sh` converts it into a native
+The app icon is generated from the current artwork master in
+`Sources/VoiceMemoArchiver/Resources/VoiceMark.png` (replaced in Build 11). `scripts/build-icon.sh` converts it into a native
 ICNS containing standard/Retina sizes from 16 through 1024 pixels. The app bundle
 registers that ICNS with `CFBundleIconFile`, providing the icon for the Dock,
 Finder and Applications folder. The wordmark artwork inside the app stays separate.
@@ -346,4 +346,23 @@ Add the supplied waveform folder artwork as the macOS app icon
 - Generate a native ICNS with standard and Retina representations
 - Register the icon for Dock, Finder and Applications
 - Include the icon in certificate-signed universal app packages
+```
+
+## Valley icon and graphical V (0.3.6, Build 11)
+
+The user-supplied Glowing Neon Waveform Valley artwork is now the single master
+`Resources/VoiceMark.png` for both the native app icon and the initial V in the
+wordmark. The graphical title reads `[V graphic]oice [Me graphic]mo Archiver`.
+Dancing Script and the Me graphic remain. The redundant plain window title is
+hidden while the graphical title, window controls and app toolbar remain.
+The previous waveform-folder icon master is retired.
+
+GitHub commit summary:
+
+```text
+Use the valley waveform for the app icon and graphical V
+
+- Share one artwork asset between the app icon and initial V
+- Retain the script lettering and Memora Me graphic
+- Hide the redundant plain window title
 ```

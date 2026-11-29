@@ -10,6 +10,7 @@ struct VoiceMemoArchiverApp: App {
             ArchiveWindow().frame(minWidth: 1050, minHeight: 700)
         }
         .defaultSize(width: 1250, height: 820)
+        .windowStyle(.hiddenTitleBar)
     }
 }
 

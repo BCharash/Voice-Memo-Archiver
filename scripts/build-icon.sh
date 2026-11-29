@@ -2,11 +2,11 @@
 # Convert the supplied artwork to native macOS icon sizes without altering it.
 set -eu
 cd "${0:A:h}/.."
-source_icon="$PWD/distribution/AppIcon.png"
+source_icon="$PWD/Sources/VoiceMemoArchiver/Resources/VoiceMark.png"
 pixels_w="$(/usr/bin/sips -g pixelWidth "$source_icon" | /usr/bin/awk '$1 == "pixelWidth:" { print $2 }')"
 pixels_h="$(/usr/bin/sips -g pixelHeight "$source_icon" | /usr/bin/awk '$1 == "pixelHeight:" { print $2 }')"
 if [[ "$pixels_w" != "$pixels_h" || "$pixels_w" -lt 1024 ]]; then
-    print -u2 'AppIcon.png must be square and at least 1024 pixels wide.'
+    print -u2 'VoiceMark.png must be square and at least 1024 pixels wide.'
     exit 1
 fi
 mkdir -p .build
