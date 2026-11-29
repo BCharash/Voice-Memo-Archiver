@@ -420,3 +420,52 @@ Add a local Whisper Base transcription lab (v0.4.0 build 12)
 - Disable GitHub credential access in public dependency builds
 - Add audio conversion, model integrity and offline inference checks
 ```
+
+
+## CPU and Metal comparison (0.4.1, Build 13)
+
+The Filename Lab now has **CPU / Metal** processing choices in one app. Both use
+the same multilingual Base weights, language options, conventional attention and greedy decoding. CPU
+remains the default. Metal requests GPU acceleration; initialization evidence is
+shown with the result, including CPU fallback if the framework reports it. A
+Metal-initialized result does not mean every operation ran on the GPU.
+The pinned framework failed reference transcription on the Intel test Mac with
+flash attention and crashed with conventional attention. Therefore Metal is
+restricted to native Apple Silicon execution in this build; choosing Metal on
+Intel explicitly uses CPU and labels the fallback. Apple Silicon GPU execution
+still needs device acceptance; this is not an Intel acceleration improvement.
+
+Choose one short recording and keep the language fixed. Analyze twice with CPU,
+then twice with Metal. Compare the second run of each mode for resident inference;
+changing modes releases and reloads the single context. Recent results for the
+current recording show preparation, model load/check, transcription and total
+seconds. Loading includes checksum verification; a reused context has zero load
+time. Times use a monotonic clock, and download time is excluded. Release Model
+can be used to repeat a cold test. Results stay in memory; no report is exported.
+
+The model cache is unchanged, so an existing Base download can be reused. Archive
+naming and copying behavior are unchanged. Filename suggestions remain a later
+checkpoint. The build still produces one signed universal app and ZIP containing
+both processing options.
+
+
+Build 13 validation: all 36 tests passed with the public JFK fixture, including
+CPU/Metal-selection context reloads, resident reuse, nonzero inference timing,
+zero load time on reuse, explicit Intel CPU fallback, and cancellation. Actual
+Intel GPU attempts were rejected after empty transcript output with flash
+attention and a native Metal error with conventional attention; the final Intel
+path never enables GPU execution. Conventional attention is now used in both
+modes. The final public-sample resident CPU transcription took 3.37 seconds for
+11 seconds of audio; the Metal-selected CPU fallback took 3.00 seconds. These
+are CPU measurements, not evidence of GPU acceleration or a controlled speedup.
+
+GitHub commit summary:
+
+```text
+Add CPU and Metal lab options with separate timings (build 13)
+
+- Compare preparation, model loading, transcription and total time
+- Reload contexts when switching modes and retain recent run results
+- Enable the Metal lab path for Apple Silicon with explicit Intel CPU fallback
+- Use conventional attention and validate timing, reuse and fallback behavior
+```

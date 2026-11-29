@@ -15,12 +15,53 @@ public struct TranscriptSegment: Identifiable, Sendable {
     public let end: Double
     public let text: String
 }
+public enum LabBackend: String, CaseIterable, Identifiable, Sendable {
+    case cpu = "CPU", metal = "Metal"
+    public var id: String { rawValue }
+    public static var supportsMetal: Bool {
+        // The pinned framework failed transcript/crash qualification on Intel.
+        // Never enter that native path there; Apple Silicon remains a lab option.
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
+// whisper.cpp has a process-wide logger. Retain only backend initialization
+// evidence, never recording paths or text. Production uses one shared engine.
+private final class BackendEvidence: @unchecked Sendable {
+    static let shared = BackendEvidence()
+    private let lock = NSLock()
+    private var lines = ""
+    func reset() { lock.lock(); lines = ""; lock.unlock() }
+    func accept(_ line: String) {
+        guard line.hasPrefix("whisper_backend_init_gpu:") else { return }
+        lock.lock(); lines += String(line.prefix(512)); lock.unlock()
+    }
+    func status(for backend: LabBackend) -> String {
+        guard backend == .metal else { return "CPU" }
+        lock.lock(); let evidence = lines; lock.unlock()
+        if evidence.contains("no GPU found") || evidence.contains("failed to initialize") {
+            return "CPU fallback (Metal unavailable)"
+        }
+        if evidence.contains("using Metal backend") { return "Metal + CPU" }
+        return "Metal requested; backend unconfirmed"
+    }
+}
+
 public struct LabTranscript: Sendable {
     public let segments: [TranscriptSegment]
     public let detectedLanguage: String
     public let audioSeconds: Double
     public let elapsedSeconds: Double
     public let reusedModel: Bool
+    public let requestedBackend: LabBackend
+    public let backendStatus: String
+    public let preparationSeconds: Double
+    public let modelLoadSeconds: Double
+    public let transcriptionSeconds: Double
     public var text: String { segments.map(\.text).joined(separator: "\n") }
 }
 public enum LabProgress: Sendable {
@@ -39,14 +80,16 @@ public actor WhisperEngine {
     private var processing = false
     private var context: OpaquePointer?
     private var loadedURL: URL?
+    private var loadedBackend: LabBackend?
+    private var backendStatus = "CPU"
     public init() {}
     deinit { if let context { whisper_free(context) } }
     public var isResident: Bool { context != nil }
     public func unload() {
         if let context { whisper_free(context) }
-        context = nil; loadedURL = nil
+        context = nil; loadedURL = nil; loadedBackend = nil
     }
-    public func transcribe(audio: URL, model: URL, language: String = "en", cancellation: LabCancellation,
+    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, cancellation: LabCancellation,
                            progress: @escaping @Sendable (LabProgress) -> Void = { _ in }) async throws -> LabTranscript {
         guard !processing else { throw LabError("The lab already has an active analysis.") }
         processing = true
@@ -54,23 +97,35 @@ public actor WhisperEngine {
         guard language == "en" || language == "auto" || language == "pt" else { throw LabError("Unsupported language selection.") }
         if cancellation.isCancelled { throw CancellationError() }
         let sourceBefore = try FileManager.default.attributesOfItem(atPath: audio.path)
-        let start = Date()
+        let start = ProcessInfo.processInfo.systemUptime
         let samples = try await AudioDecoder.samples(from: audio, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
         if cancellation.isCancelled { throw CancellationError() }
-        let reused = context != nil && loadedURL == model
+        let prepared = ProcessInfo.processInfo.systemUptime
+        let reused = context != nil && loadedURL == model && loadedBackend == backend
+        let loadingStart = ProcessInfo.processInfo.systemUptime
         if !reused {
             progress(.validatingModel)
             try ModelIntegrity.verify(model, bytes: BaseModel.bytes, sha256: BaseModel.sha256, cancelled: { cancellation.isCancelled })
             unload()
             progress(.loadingModel)
             var options = whisper_context_default_params()
-            options.use_gpu = false // Explicit CPU baseline; qualify each Mac architecture separately.
+            options.use_gpu = backend == .metal && LabBackend.supportsMetal
+            options.flash_attn = false // Use the same conventional attention path in both modes.
+            BackendEvidence.shared.reset()
+            whisper_log_set({ _, text, _ in
+                if let text { BackendEvidence.shared.accept(String(cString: text)) }
+            }, nil)
             context = model.path.withCString { whisper_init_from_file_with_params($0, options) }
             guard context != nil else { throw LabError("Whisper Base could not be loaded. Release the model and retry.") }
             loadedURL = model
+            loadedBackend = backend
+            backendStatus = backend == .metal && !LabBackend.supportsMetal
+                ? "CPU fallback (Metal requires Apple Silicon in this build)"
+                : BackendEvidence.shared.status(for: backend)
         }
         if cancellation.isCancelled { throw CancellationError() }
         guard let context else { throw LabError("Whisper model is unavailable.") }
+        let loaded = ProcessInfo.processInfo.systemUptime
         let callbacks = JobCallbacks(cancellation, progress)
         let pointer = Unmanaged.passUnretained(callbacks).toOpaque()
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
@@ -95,12 +150,14 @@ public actor WhisperEngine {
             return !Unmanaged<JobCallbacks>.fromOpaque(data).takeUnretainedValue().cancellation.isCancelled
         }
         progress(.transcribing(0))
+        let inferenceStart = ProcessInfo.processInfo.systemUptime
         let result = language.withCString { lang -> Int32 in
             params.language = lang
             return samples.withUnsafeBufferPointer { buffer in
                 withExtendedLifetime(callbacks) { whisper_full(context, params, buffer.baseAddress, Int32(buffer.count)) }
             }
         }
+        let inferenceEnd = ProcessInfo.processInfo.systemUptime
         if cancellation.isCancelled { unload(); throw CancellationError() }
         guard result == 0 else { unload(); throw LabError("Whisper could not finish this recording (code \(result)).") }
         let sourceAfter = try FileManager.default.attributesOfItem(atPath: audio.path)
@@ -121,6 +178,9 @@ public actor WhisperEngine {
         let detected = whisper_lang_str(languageID).map { String(cString: $0) } ?? "unknown"
         return LabTranscript(segments: segments, detectedLanguage: detected,
             audioSeconds: Double(samples.count) / AudioDecoder.sampleRate,
-            elapsedSeconds: Date().timeIntervalSince(start), reusedModel: reused)
+            elapsedSeconds: ProcessInfo.processInfo.systemUptime - start, reusedModel: reused,
+            requestedBackend: backend, backendStatus: backendStatus,
+            preparationSeconds: prepared - start, modelLoadSeconds: reused ? 0 : loaded - loadingStart,
+            transcriptionSeconds: inferenceEnd - inferenceStart)
     }
 }

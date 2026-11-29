@@ -14,6 +14,8 @@ final class FilenameLabModel: ObservableObject {
     @Published var transcript: LabTranscript?
     @Published var problem: String?
     @Published var language = "en"
+    @Published var backend: LabBackend = .cpu
+    @Published var comparisons: [LabTranscript] = []
     @Published var resident = false
     private var task: Task<Void, Never>?
     private var cancellation: LabCancellation?
@@ -29,7 +31,7 @@ final class FilenameLabModel: ObservableObject {
             throw LabError("Choose a recording of 30 minutes or less for this first lab checkpoint.")
         }
         self.reader = reader; recording = entry.recording
-        transcript = nil; problem = nil; fraction = nil
+        transcript = nil; comparisons = []; problem = nil; fraction = nil
         phase = "Ready for a one-recording transcription test."
         Task { available = await ModelStore.shared.isAvailable() }
     }
@@ -62,13 +64,14 @@ final class FilenameLabModel: ObservableObject {
         transcript = nil
         let id = operation
         let language = language
+        let backend = backend
         let flag = LabCancellation(); cancellation = flag
         task = Task {
             do {
                 let audio = try reader.playbackURL(for: recording)
                 let model = await ModelStore.shared.modelURL
                 let result = try await withTaskCancellationHandler(operation: {
-                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, cancellation: flag) { progress in
+                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, cancellation: flag) { progress in
                         Task { @MainActor in
                             guard self.operation == id else { return }
                             switch progress {
@@ -81,6 +84,8 @@ final class FilenameLabModel: ObservableObject {
                     }
                 }, onCancel: { flag.cancel() })
                 transcript = result; resident = true
+                comparisons.append(result)
+                if comparisons.count > 6 { comparisons.removeFirst() }
                 phase = result.text.isEmpty ? "No transcript was returned. Nothing has been renamed." : "Transcription complete. Compare the text with the audio."
             } catch { handle(error) }
             operation = UUID()
@@ -141,7 +146,7 @@ struct FilenameLabPanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(BaseModel.name).font(.headline)
-                    Text(lab.available ? "Downloaded · CPU baseline · local processing" : "One-time download: about 148 MB · audio stays on this Mac")
+                    Text(lab.available ? "Downloaded · CPU / Metal · local processing" : "One-time download: about 148 MB · audio stays on this Mac")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -161,6 +166,15 @@ struct FilenameLabPanel: View {
                 if lab.busy { Button("Cancel") { lab.cancel() } }
                 else { Button("Analyze Recording") { lab.analyze() }.buttonStyle(.borderedProminent).disabled(!lab.available) }
             }
+            Picker("Processing", selection: $lab.backend) {
+                ForEach(LabBackend.allCases) { backend in Text(backend.rawValue).tag(backend) }
+            }.pickerStyle(.segmented).disabled(lab.busy)
+            Text("Switching CPU/Metal reloads the model. Run each twice to compare resident transcription times. Metal may fall back to CPU.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !LabBackend.supportsMetal {
+                Text("Metal requires Apple Silicon in this build. On this Intel Mac, selecting Metal uses CPU and labels the fallback.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("This checkpoint supports one recording up to 30 minutes. The model is reused between analyses until released or the app quits.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
@@ -171,7 +185,22 @@ struct FilenameLabPanel: View {
                 Text(lab.phase).font(.callout)
             }
             if let problem = lab.problem { Text(problem).foregroundStyle(.orange).textSelection(.enabled) }
+            if !lab.comparisons.isEmpty {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                    GridRow {
+                        Text("Recent runs"); Text("Prepare"); Text("Load / check"); Text("Transcribe"); Text("Total")
+                    }.fontWeight(.semibold)
+                    ForEach(Array(lab.comparisons.enumerated()), id: \.offset) { _, run in
+                        GridRow {
+                            Text("\(run.requestedBackend.rawValue) · \(run.detectedLanguage) · \(run.reusedModel ? "resident" : "loaded")")
+                            Text(seconds(run.preparationSeconds)); Text(seconds(run.modelLoadSeconds))
+                            Text(seconds(run.transcriptionSeconds)); Text(seconds(run.elapsedSeconds))
+                        }
+                    }
+                }.font(.caption.monospacedDigit())
+            }
             if let transcript = lab.transcript {
+                Text(transcript.backendStatus).font(.caption.bold())
                 Text(String(format: "Audio %.1f s · Analysis %.1f s · Language %@ · %@", transcript.audioSeconds, transcript.elapsedSeconds,
                             transcript.detectedLanguage, transcript.reusedModel ? "Reused resident model" : "Model loaded this run"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -192,7 +221,7 @@ struct FilenameLabPanel: View {
                     description: Text("No audio, transcript or filename is uploaded to an AI service. Transcripts stay in this lab view; export names are unchanged."))
             }
             Text(AppBuild.label).font(.caption).foregroundStyle(.secondary)
-        }.padding(24).frame(width: 800, height: 700)
+        }.padding(24).frame(width: 840, height: 760)
         .interactiveDismissDisabled(lab.busy)
         .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .onDisappear { playback.stop() }
@@ -201,6 +230,7 @@ struct FilenameLabPanel: View {
         do { try playback.open(recording, reader: LibraryReader()); playback.seek(seconds); showingPlayback = true }
         catch { lab.problem = error.localizedDescription }
     }
+    private func seconds(_ value: Double) -> String { String(format: "%.2f s", value) }
     private func time(_ seconds: Double) -> String {
         let value = Int(max(0, seconds))
         return String(format: "%d:%02d", value / 60, value % 60)

@@ -51,3 +51,17 @@ This first checkpoint checks transcription only. Filename suggestions come later
 It does not change recording titles or archive filenames. Audio and transcripts
 stay on your Mac; the optional public model download requires internet initially.
 No GitHub account or login is required.
+
+
+CPU / METAL COMPARISON (BUILD 13)
+
+In Filename Lab, choose CPU or Metal before Analyze Recording. To compare speed,
+use the same recording and language, run CPU twice, then Metal twice. Compare the
+second transcription time for each: the first run includes loading the model.
+Recent results separate preparation, model load/check, transcription and total.
+Metal may fall back to CPU; check the backend message below the timings. Both
+options are included in this app and use your existing Base model download.
+
+Metal acceleration is offered for Apple Silicon. The bundled framework failed
+Intel GPU qualification, so this build explicitly uses CPU on Intel even when
+Metal is selected. Apple Silicon GPU behavior still needs on-device testing.
