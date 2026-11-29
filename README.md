@@ -17,7 +17,8 @@ then open it. The script also saves `.build/Voice Memo Archiver.zip`. Packaging
 is done in a temporary folder because the repository file provider adds Finder
 metadata that prevents strict signature verification.
 
-The app is a local development build, ad hoc signed, not notarized for distribution.
+The app is a universal release build for Intel and Apple Silicon. It uses an
+existing signing certificate when available and is not notarized for distribution.
 You can also open `Package.swift` in Xcode, select **VoiceMemoArchiver → My Mac**
 and press **⌘R**. The native app is the only executable product.
 
@@ -124,10 +125,11 @@ can grant this permission; the app cannot enable it or transfer Terminal's grant
 The retired **VoiceMemoInventory** permission entry can be removed with **−**.
 Removing its permission does not remove or affect the native app.
 
-By default the script uses ad hoc signing, whose designated requirement is tied
-to a specific build. Replacing the app can therefore require permission again.
-When a suitable signing certificate and private key are already configured, the
-build can use it without changing bundle identity:
+The build now prefers a single available Developer ID Application certificate,
+then a single Apple Development certificate. It refuses ambiguous certificate
+choices or silent fallback to ad hoc signing. A consistent certificate and bundle
+identity allow macOS to recognize updated code; switching from an older ad hoc
+installation can still need an initial permission regrant. To pin an identity:
 
 ```sh
 VOICE_MEMO_SIGNING_IDENTITY="Your existing code signing identity" ./scripts/build-app.sh
@@ -176,7 +178,7 @@ privacy permission changes are performed. Existing audio archives are untouched.
 `VOICE_MEMO_INSTALL_DIR` can select a different existing writable Applications
 folder; keep the install path consistent across updates. `VOICE_MEMO_NO_OPEN=1`
 is available for installer checks. A stable existing certificate can be supplied
-with `VOICE_MEMO_SIGNING_IDENTITY`, just as for the build script. Ad hoc builds
+with `VOICE_MEMO_SIGNING_IDENTITY`, just as for the build script. Explicit ad hoc builds
 can still require manual Full Disk Access approval after replacement.
 
 Commit summary: `Add a one-command local app updater with rollback protection`.
@@ -251,3 +253,49 @@ abstract E's lower bar. Graphic size and header layout stay fixed. The text-only
 adjustment is documented beside `textVerticalOffset` in `Branding.swift`.
 
 GitHub commit summary: `Align script wordmark text with the Memora graphic`.
+
+## Universal sharing and certificate signing (0.3.3)
+
+`./scripts/build-app.sh` now builds an optimized universal executable containing
+both `arm64` and `x86_64`. Xcode can cross-compile these on an Intel Mac; actual
+Apple Silicon launch, library access and playback must still be tested there.
+The app requires macOS 15 or later. The resulting `.build/Voice Memo Archiver.zip`
+contains the app and its resources, not personal recordings or filename drafts.
+
+Signing uses the default certificate-based designated requirement, the existing
+bundle identifier and hardened runtime. The script verifies both executable
+architectures and their signatures. It does not weaken signing requirements,
+change Keychain trust or grant privacy permissions. No certificate is created.
+For an explicit throwaway ad hoc build only, use `VOICE_MEMO_ALLOW_ADHOC=1` together
+with `VOICE_MEMO_SIGNING_IDENTITY=-`; regular builds require an accessible identity.
+
+Apple Development signing is useful for private tests and keeping a consistent
+identity on updates. It is not Developer ID distribution signing and does not
+provide notarization. A recipient may need to approve the app in Privacy &
+Security and must grant Full Disk Access initially. Regranting is also expected
+when changing from an older ad hoc identity; persistence on later updates must
+be checked on each test Mac. Permission remains a user-controlled macOS setting.
+
+For notarized distribution, obtain a Developer ID Application certificate through
+the Apple Developer Program, select it with `VOICE_MEMO_SIGNING_IDENTITY`, then
+add an explicit notarization/stapling workflow. Notarization is not performed by
+the current script, and the project updater is a developer tool, not an installed
+auto-update service for recipients.
+
+GitHub commit summary:
+
+```text
+Build universal Mac releases with consistent certificate signing
+
+- Package native Apple Silicon and Intel executable slices
+- Prefer an existing signing certificate and reject silent ad hoc fallback
+- Enable hardened runtime and verify signatures across both architectures
+- Keep app identity stable and document first-grant and sharing limitations
+```
+
+0.3.3 packaging checks passed: both universal slices and certificate signatures,
+wordmark resources, ZIP extraction/signature preservation, and an unchanged
+certificate-based designated requirement after signing a temporary version change.
+The executable has no missing private core framework. This is packaging/signing
+evidence; Apple Silicon execution and Full Disk Access persistence across actual
+updates remain on-device acceptance checks.

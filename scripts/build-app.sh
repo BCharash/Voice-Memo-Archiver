@@ -3,13 +3,48 @@ set -eu
 cd "${0:A:h}/.."
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
-swift build --disable-sandbox --product VoiceMemoArchiver
+# Resolve a stable signing identity before building. Never silently fall back to
+# ad hoc signing: that would reset the app identity on the next update.
+signing_identity="${VOICE_MEMO_SIGNING_IDENTITY:-}"
+if [[ -z "$signing_identity" ]]; then
+    identity_report="$(/usr/bin/security find-identity -v -p codesigning)"
+    developer_ids=("${(@f)$(print -r -- "$identity_report" | /usr/bin/awk '/"Developer ID Application:/ { print $2 }')}")
+    development_ids=("${(@f)$(print -r -- "$identity_report" | /usr/bin/awk '/"Apple Development:/ { print $2 }')}")
+    if [[ -n "${developer_ids[1]:-}" ]]; then
+        if (( ${#developer_ids} != 1 )); then
+            print -u2 'Multiple Developer ID certificates found. Set VOICE_MEMO_SIGNING_IDENTITY to the certificate you want to use consistently.'
+            exit 1
+        fi
+        signing_identity="$developer_ids[1]"
+    elif [[ -n "${development_ids[1]:-}" ]]; then
+        if (( ${#development_ids} != 1 )); then
+            print -u2 'Multiple Apple Development certificates found. Set VOICE_MEMO_SIGNING_IDENTITY to choose one consistently.'
+            exit 1
+        fi
+        signing_identity="$development_ids[1]"
+    elif [[ "${VOICE_MEMO_ALLOW_ADHOC:-0}" == '1' ]]; then
+        signing_identity='-'
+    else
+        print -u2 'No accessible code-signing certificate found. Configure an Apple Development or Developer ID identity, then retry.'
+        print -u2 'For an explicitly ad hoc test build only, set VOICE_MEMO_ALLOW_ADHOC=1.'
+        exit 1
+    fi
+fi
+if [[ "$signing_identity" == '-' && "${VOICE_MEMO_ALLOW_ADHOC:-0}" != '1' ]]; then
+    print -u2 'Ad hoc signing requires explicit VOICE_MEMO_ALLOW_ADHOC=1.'
+    exit 1
+fi
+# Xcode can cross-compile both slices on Intel; SwiftPM combines them with lipo.
+# Keep one bundle identifier for both architectures and future updates.
+build_args=(--disable-sandbox --product VoiceMemoArchiver -c release --arch arm64 --arch x86_64)
+swift build "${build_args[@]}"
+bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
+/usr/bin/lipo "$bin_path/VoiceMemoArchiver" -verify_arch arm64 x86_64
 build_folder="$(mktemp -d /private/tmp/voice-memo-archiver.XXXXXX)"
 app_path="$build_folder/Voice Memo Archiver.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
-cp .build/debug/VoiceMemoArchiver "$app_path/Contents/MacOS/VoiceMemoArchiver"
-# SwiftPM resource bundle contains the local wordmark font, artwork and font license.
-/usr/bin/ditto .build/debug/VoiceMemoArchiver_VoiceMemoArchiver.bundle "$app_path/Contents/Resources/VoiceMemoArchiver_VoiceMemoArchiver.bundle"
+cp "$bin_path/VoiceMemoArchiver" "$app_path/Contents/MacOS/VoiceMemoArchiver"
+/usr/bin/ditto --norsrc "$bin_path/VoiceMemoArchiver_VoiceMemoArchiver.bundle" "$app_path/Contents/Resources/VoiceMemoArchiver_VoiceMemoArchiver.bundle"
 cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,19 +54,19 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>Voice Memo Archiver</string>
 <key>CFBundleExecutable</key><string>VoiceMemoArchiver</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.2</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.3.3</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-# Use an existing certificate identity when explicitly configured; never create
-# certificates or alter Keychain trust as part of a build.
-signing_identity="${VOICE_MEMO_SIGNING_IDENTITY:--}"
-/usr/bin/codesign --force --sign "$signing_identity" --identifier local.voicememoarchiver.app "$app_path"
-/usr/bin/codesign --verify --strict "$app_path"
+# Certificate and private-key access stays in macOS codesign/Keychain.
+# The default designated requirement is retained; no privacy checks are weakened.
+/usr/bin/codesign --force --options runtime --sign "$signing_identity" --identifier local.voicememoarchiver.app "$app_path"
+/usr/bin/codesign --verify --strict --all-architectures "$app_path"
 /usr/bin/ditto -c -k --keepParent --norsrc "$app_path" "$PWD/.build/Voice Memo Archiver.zip"
 print -r -- "$build_folder" > "$PWD/.build/app-build-folder.txt"
+print "Architectures: $(/usr/bin/lipo -archs "$app_path/Contents/MacOS/VoiceMemoArchiver")"
 print "Verified app: $app_path"
 print "ZIP: $PWD/.build/Voice Memo Archiver.zip"
 print 'Open its folder: open "$(cat .build/app-build-folder.txt)"'
@@ -39,5 +74,5 @@ print 'Drag Voice Memo Archiver.app to Applications, then open it.'
 if [[ "$signing_identity" == "-" ]]; then
     print 'Ad hoc development signing: Full Disk Access may need re-enabling after replacement.'
 else
-    print 'Certificate signing selected. Keep this identity, bundle identifier and install path consistent across updates.'
+    print 'Certificate signing selected. Keep this identity, bundle identifier and install path consistent across updates. This ZIP is not notarized.'
 fi
