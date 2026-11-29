@@ -3,6 +3,27 @@ import XCTest
 @testable import InventoryCore
 
 final class ArchiveNamingTests: XCTestCase {
+    func testDefaultFilenameStartsWithCurrentTitleWithoutUUID() throws {
+        let record = recording(1)
+        let name = try ArchiveNaming.filename(for: record)
+        XCTAssertEqual(name, "Original title.m4a")
+        XCTAssertFalse(name.contains(record.id!.uuidString.lowercased()))
+        try withDestination { destination, source in
+            let plan = try AllYearsArchivePreview.make(entries: [entry(record)], destination: destination, sourceRoot: source, layout: .direct)
+            XCTAssertEqual(plan.items.first?.relativePath, "Original title.m4a")
+        }
+    }
+
+    func testDuplicateCurrentTitlesAreExcludedWithoutAddingUUIDs() throws {
+        try withDestination { destination, source in
+            let a = recording(1)
+            let b = recording(2)
+            let plan = try AllYearsArchivePreview.make(entries: [entry(a), entry(b)], destination: destination, sourceRoot: source, layout: .direct)
+            XCTAssertEqual(plan.items.map(\.relativePath), ["Original title.m4a", "Original title.m4a"])
+            XCTAssertTrue(plan.items.allSatisfy { !$0.reasons.isEmpty })
+        }
+    }
+
     func testCustomNameIsIndependentOfOriginalAndKeepsM4AExtension() throws {
         let record = recording(1)
         XCTAssertEqual(try ArchiveNaming.filename(for: record, override: "Evening reflection.m4a"), "Evening reflection.m4a")

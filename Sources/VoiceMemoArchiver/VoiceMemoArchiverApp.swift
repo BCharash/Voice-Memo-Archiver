@@ -4,6 +4,7 @@ import InventoryCore
 
 @main
 struct VoiceMemoArchiverApp: App {
+    init() { BrandAssets.registerFont() }
     var body: some Scene {
         WindowGroup("Voice Memo Archiver") {
             ArchiveWindow().frame(minWidth: 1050, minHeight: 700)
@@ -263,7 +264,7 @@ struct ArchiveWindow: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Your recordings, preserved.").font(.system(size: 25, weight: .semibold, design: .rounded))
+                ArchiverWordmark()
                 Text("Browse your library. Choose what to keep. Archive the original audio.")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -276,6 +277,7 @@ struct ArchiveWindow: View {
     }
     private var library: some View {
         VStack(alignment: .leading, spacing: 0) {
+            ArchiveAreaHeading(title: "Voice Memo Source", subtitle: "Browse, listen and choose your recordings", symbol: "waveform")
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search recordings", text: $model.search).textFieldStyle(.plain)
@@ -347,7 +349,7 @@ struct ArchiveWindow: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 5) {
                     Text(row.recording.title ?? "Untitled").font(.headline)
-                    Text("\(row.recording.status.rawValue) · Row \(row.recording.row)").font(.caption).foregroundStyle(.secondary)
+                    Text(row.recording.status.rawValue).font(.caption).foregroundStyle(.secondary)
                     ForEach(row.issues, id: \.self) { Text($0).font(.caption) }
                     if row.recording.status == .active, row.recording.id != nil {
                         Text("Save as").font(.caption.bold()).padding(.top, 4)
@@ -369,12 +371,13 @@ struct ArchiveWindow: View {
 
                 }.padding(14)
             }
-        }.disabled(model.busy)
+        }.background(Color(nsColor: .controlBackgroundColor)).disabled(model.busy)
     }
     private var destinationPanel: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            ArchiveAreaHeading(title: "Audio File Destination", subtitle: "Choose where your audio files will be saved", symbol: "folder")
+            ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Label("Build your archive", systemImage: "square.and.arrow.down").font(.title3.bold())
                 VStack(alignment: .leading, spacing: 10) {
                     Text("DESTINATION").font(.caption.bold()).foregroundStyle(.secondary)
                     Button { model.chooseParent() } label: { Label("Choose Destination…", systemImage: "folder.badge.plus") }
@@ -440,7 +443,8 @@ struct ArchiveWindow: View {
                     Text("Verification results are shown here. No JSON report is saved in your destination.").font(.caption).foregroundStyle(.secondary)
                     Button("Show Destination in Finder") { NSWorkspace.shared.open(result.destination) }
                 }
-            }.padding(22).disabled(model.busy)
+            }.padding(18).disabled(model.busy)
+            }
         }.background(Color(nsColor: .controlBackgroundColor))
     }
     private func metric(_ title: String, value: Int) -> some View {

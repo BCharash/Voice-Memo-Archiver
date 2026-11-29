@@ -61,7 +61,8 @@ click **−**. The app cannot remove macOS permission entries itself.
 
 - Original M4A bytes are streamed, including padding and embedded metadata. Titles
   and UTC recording dates come from the database. Proposed filenames are sanitized,
-  length-bounded `title -- full-database-UUID.m4a` inside UTC year folders.
+  length-bounded `current recording title.m4a`, saved directly in the selected folder.
+  UUIDs remain internal; duplicate names are shown for review rather than silently overwritten.
 - Apple databases use read-only SQLite with WAL awareness. No checkpoint, source
   database writes, metadata rewriting or sync manipulation is performed.
 - The user verified all 14 populated `ZEVICTIONDATE` rows against Recently Deleted
@@ -189,7 +190,7 @@ Commit summary: `Add a one-command local app updater with rollback protection`.
   one shared audio player with play/pause, seeking, elapsed/total duration and
   ten-second skip controls. Dismissing the player or refreshing stops playback.
 - Click a recording (or its pencil button) to edit **Save as** below the table.
-  The original title remains visible. Reset restores the default title/UUID name.
+  The original title remains visible. Reset restores the current recording title as the default filename.
   Edits are keyed by recording UUID in app-local preferences and survive refresh
   and app restarts; they do not change Voice Memos or create destination sidecars.
 - Custom names can include or omit `.m4a`; output is always M4A. Unsafe characters
@@ -217,3 +218,36 @@ Add startup loading, individual playback and editable archive filenames
 - Detect naming conflicts across years and retain verified no-overwrite export
 - Add filename, refresh and playback-path validation tests
 ```
+
+## Memora wordmark and matching work areas (0.3.1)
+
+The header composes `Voice ` + Memora's existing Me graphic + `mo Archiver`, using
+Memora's locally bundled Dancing Script font at medium weight and its blue/purple
+text gradient. Source and destination use one shared title-band component labelled
+**Voice Memo Source** and **Audio File Destination**. SwiftPM resources are copied
+into the packaged app; Memora is not required at runtime or modified by this work.
+The font's SIL Open Font License is included with the font.
+
+Default archive names now start with the current recording title plus `.m4a`,
+without an appended UUID. Explicit saved edits remain available. Duplicate titles
+can now produce filename conflicts, which preview excludes for the user to rename.
+
+GitHub commit summary:
+
+```text
+Use title-based filenames and Memora-inspired app branding
+
+- Start archive filename edits with the current title, without UUID suffixes
+- Bundle Memora's Me artwork, Dancing Script font and font license
+- Compose the Voice Memo Archiver wordmark with matching script and colors
+- Match source/destination styling and clarify their headings
+- Preserve exact-name previews, collision checks and no-overwrite exports
+```
+
+## Wordmark baseline refinement (0.3.2)
+
+Raise both script-text segments by 6 points to align their baseline with the
+abstract E's lower bar. Graphic size and header layout stay fixed. The text-only
+adjustment is documented beside `textVerticalOffset` in `Branding.swift`.
+
+GitHub commit summary: `Align script wordmark text with the Memora graphic`.

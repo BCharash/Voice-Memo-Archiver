@@ -8,6 +8,8 @@ build_folder="$(mktemp -d /private/tmp/voice-memo-archiver.XXXXXX)"
 app_path="$build_folder/Voice Memo Archiver.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp .build/debug/VoiceMemoArchiver "$app_path/Contents/MacOS/VoiceMemoArchiver"
+# SwiftPM resource bundle contains the local wordmark font, artwork and font license.
+/usr/bin/ditto .build/debug/VoiceMemoArchiver_VoiceMemoArchiver.bundle "$app_path/Contents/Resources/VoiceMemoArchiver_VoiceMemoArchiver.bundle"
 cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -17,8 +19,8 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>Voice Memo Archiver</string>
 <key>CFBundleExecutable</key><string>VoiceMemoArchiver</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.3.2</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

@@ -10,7 +10,7 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CSQLite"),
         .target(name: "InventoryCore", dependencies: ["CSQLite"]),
-        .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore"]),
+        .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore"], resources: [.process("Resources")]),
         .testTarget(name: "InventoryCoreTests", dependencies: ["InventoryCore", "CSQLite"])
     ]
 )

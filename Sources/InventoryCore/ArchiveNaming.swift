@@ -3,9 +3,9 @@ import Foundation
 public enum ArchiveNaming {
     /// Overrides are independent of Apple titles and identity. Only the output name changes.
     public static func filename(for recording: Recording, override: String? = nil) throws -> String {
-        guard let id = recording.id else { throw LibraryError("Cannot name file without database UUID") }
+        guard recording.id != nil else { throw LibraryError("Cannot name file without database UUID") }
         guard let override else {
-            return ArchivePreview.safeTitle(recording.title ?? "Recording") + " -- " + id.uuidString.lowercased() + ".m4a"
+            return ArchivePreview.safeTitle(recording.title ?? "Recording", byteLimit: 240) + ".m4a"
         }
         var stem = override.trimmingCharacters(in: .whitespacesAndNewlines)
         if stem.lowercased().hasSuffix(".m4a") { stem = String(stem.dropLast(4)) }
