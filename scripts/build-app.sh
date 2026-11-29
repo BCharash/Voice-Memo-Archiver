@@ -48,10 +48,12 @@ build_args=(--disable-sandbox --product VoiceMemoArchiver -c release --arch arm6
 swift build "${build_args[@]}"
 bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
 /usr/bin/lipo "$bin_path/VoiceMemoArchiver" -verify_arch arm64 x86_64
+./scripts/build-icon.sh
 build_folder="$(mktemp -d /private/tmp/voice-memo-archiver.XXXXXX)"
 app_path="$build_folder/Voice Memo Archiver.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/VoiceMemoArchiver" "$app_path/Contents/MacOS/VoiceMemoArchiver"
+cp .build/AppIcon.icns "$app_path/Contents/Resources/AppIcon.icns"
 /usr/bin/ditto --norsrc "$bin_path/VoiceMemoArchiver_VoiceMemoArchiver.bundle" "$app_path/Contents/Resources/VoiceMemoArchiver_VoiceMemoArchiver.bundle"
 cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -62,6 +64,7 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>Voice Memo Archiver</string>
 <key>CFBundleExecutable</key><string>VoiceMemoArchiver</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
 <key>CFBundleVersion</key><string>0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>

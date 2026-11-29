@@ -326,3 +326,24 @@ Show build numbers and include recipient installation instructions
 - Create version-labelled ZIPs alongside the latest download
 - Include setup and first-export instructions in each ZIP
 ```
+
+## Dock and Finder icon (0.3.5, Build 10)
+
+The supplied neon waveform/folder artwork is stored unchanged as
+`distribution/AppIcon.png`. `scripts/build-icon.sh` converts it into a native
+ICNS containing standard/Retina sizes from 16 through 1024 pixels. The app bundle
+registers that ICNS with `CFBundleIconFile`, providing the icon for the Dock,
+Finder and Applications folder. The wordmark artwork inside the app stays separate.
+The icon is included before certificate signing and is carried in both ZIPs.
+
+Quit the app before using the updater so the replacement is loaded with its icon.
+
+GitHub commit summary:
+
+```text
+Add the supplied waveform folder artwork as the macOS app icon
+
+- Generate a native ICNS with standard and Retina representations
+- Register the icon for Dock, Finder and Applications
+- Include the icon in certificate-signed universal app packages
+```
