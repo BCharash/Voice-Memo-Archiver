@@ -84,6 +84,8 @@ final class FileExporterTests: XCTestCase {
             let combined = ArchivePreview(items: all.items, destination: target, omittedDeleted: 0, unknownDates: 0)
             let result = try FileExporter.run(combined, entries: [entry], year: nil, source: { _ in original }, confirm: { _ in }, directToExistingFolder: true)
             XCTAssertEqual(result.receipt.entries.first?.result, "verified")
+            let birth = try target.appendingPathComponent(name).resourceValues(forKeys: [.creationDateKey]).creationDate
+            XCTAssertEqual(try XCTUnwrap(birth).timeIntervalSince1970, try XCTUnwrap(entry.recording.date).timeIntervalSince1970, accuracy: 1)
             XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent(name)), try Data(contentsOf: original))
             XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: target.path)), Set(["keep.txt", name]))
             XCTAssertEqual(try Data(contentsOf: unrelated), Data("keep".utf8))

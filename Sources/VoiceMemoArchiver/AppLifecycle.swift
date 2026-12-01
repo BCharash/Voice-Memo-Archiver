@@ -7,6 +7,7 @@ import TranscriptionCore
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         FilenameLabModel.shared.cancel()
+        ArchiveWorkspace.shared.cancel()
         AudioPlaybackModel.shared.stop()
         SubjectEngine.stopHelpers()
     }

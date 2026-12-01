@@ -3,6 +3,8 @@
 A local native macOS utility for archiving original Apple Voice Memos audio.
 Requires macOS 15 or later and Xcode to build. No Homebrew or external audio tools.
 
+Shared design record: [Audio naming and retained subject proposals](docs/Audio_Naming_and_Retained_Subject_Proposals.md) covers initial naming, later coordinated rename and optional reuse of Qwen results. The shared record includes future retained-proposal designs. The production workflow below keeps suggestions in RAM and completed transcripts on disk; permanent Qwen-proposal storage is not implemented.
+
 ## Native Mac interface
 
 Build the clickable app from this project folder:
@@ -781,3 +783,63 @@ are visible without sheet parents or an app modal window, closing the lab leaves
 the player open, and closing the player stops it. No personal recordings were
 used. Real-world transcription/title quality, listening while scrolling, and
 Apple Silicon execution remain user/recipient acceptance checks.
+
+## Production archive, transcription and naming — v0.9.0, build 18
+
+The output panel now has **Archive**, **Transcripts** and **Naming** tabs. Export
+selected audio as before, then choose **Transcribe Saved Archive**. Alternatively,
+use **Open Saved Archive** to reopen a folder of archived M4A files after restarting.
+Audio stays directly in the selected folder; completed transcripts are written
+individually to its `transcription` subfolder. No permanent JSON inventory is used.
+
+Choose Whisper Base or Small and the spoken language. Model downloads are shared
+with the existing lab. Intel uses CPU; Apple Silicon offers Metal plus CPU, with
+runtime backend evidence shown during processing. Apple Silicon execution still
+requires recipient qualification. Long recordings use bounded 15-minute windows
+with two seconds of overlap; exact overlapping word sequences are removed.
+This bounds memory use, but transcription accuracy and chunk-boundary continuity
+still need listening checks. The lab retains its existing 30-minute limit.
+
+Each finished TXT is atomically saved and flushed **before** optional Qwen subject
+inference. Stop or a crash preserves previously completed files; the interrupted
+recording is retried in full. Reopening reconstructs progress from TXT metadata,
+recording IDs and audio SHA-256 values. Matching model results are skipped; a
+checksum mismatch or ambiguous identity requires review. There is no permanent
+filename/proposal catalogue. Suggestions last for the current session and can be
+regenerated from saved transcripts. Timing-based suggestions require the current
+transcription; reopened TXT supplies sentence and full-text inputs only.
+
+TXT filenames follow Memora's current rule:
+`yyyy-mm-dd - audio basename - model.txt` (local calendar date), or omit the date
+when unknown. Collisions use `-2`, `-3`, etc. Headers include archive UUID,
+embedded recording ID or Memora's exact `memora-recording-prefix-v1` fallback,
+identity method, model, operation and relative audio path. Audio file creation
+dates are preserved during new exports where the destination filesystem permits;
+existing archives may have copy dates, so check dates before relying on them.
+
+In **Naming**, select an audio file. Its existing filename fills the edit field.
+The Suggestions menu contains deduplicated alternatives without lab scope labels;
+recognized introductory categories such as Dream, Interview and Subject are
+retained. Listen in the independent player while scrolling a transcript. Choose
+**Review Rename** to inspect the audio and every matching TXT change before
+applying. Identity, body text and unrelated header fields are preserved. A hidden,
+temporary `.vma-rename-*` folder contains a readable XML recovery plan and staged
+TXT files until the coordinated rename completes. An interrupted operation is
+reviewed/resumed when reopening the folder; it is not silently discarded.
+
+Dependency checks cover TXT files recursively **inside the chosen archive**.
+Other JSON indexes, DOCX/HTML/PDF documents and malformed transcript metadata are
+reported; renaming is blocked rather than modifying unknown derived formats.
+Dependencies outside this folder are not discoverable automatically: review those
+in Memora before renaming. External index rewriting and NVIDIA transcription are
+not included in this Mac release. The filename lab remains available.
+
+
+Build 18 validation: the full 72-test regression suite passed on Intel with
+public Whisper and fabricated subject fixtures. A final 22-test focused run also
+passed, covering Memora's actual JavaScript TXT reader, native batch inference,
+creation-date preservation, long-audio window decoding, embedded/fallback IDs,
+rename collisions and interrupted recovery, changed-file refusal, and production
+naming-panel rendering. No personal recordings were used. Universal compilation
+checks both architectures; Apple Silicon runtime behavior and real archive/title
+quality still require user/recipient acceptance.

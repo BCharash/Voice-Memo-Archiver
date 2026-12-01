@@ -174,6 +174,17 @@ public enum FileExporter {
                 guard output >= 0 else { throw LibraryError("Cannot create temporary copy.") }
                 defer { close(output); unlinkat(folderFD, temporary, 0) }
                 let copied = try digest(input, copyingTo: output)
+                // Preserve the recording date outside the byte stream so an archive
+                // reopened after a crash can still use Memora's date-based TXT name.
+                if let date = entry.recording.date {
+                    var attributes = attrlist()
+                    attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+                    attributes.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+                    var creation = timespec(tv_sec: Int(date.timeIntervalSince1970), tv_nsec: 0)
+                    if fsetattrlist(output, &attributes, &creation, MemoryLayout<timespec>.size, 0) != 0 {
+                        receipt.entries[index].warnings = (receipt.entries[index].warnings ?? []) + ["Destination could not retain the recording creation date. Transcribe this session to preserve it in TXT metadata."]
+                    }
+                }
                 guard fsync(output) == 0 else { throw LibraryError("Cannot flush temporary copy.") }
                 guard lseek(output, 0, SEEK_SET) == 0 else { throw LibraryError("Cannot rewind destination.") }
                 let checked = try digest(output)

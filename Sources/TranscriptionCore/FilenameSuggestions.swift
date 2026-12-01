@@ -29,7 +29,7 @@ public enum FilenameSuggestions {
         ("field notes?|field recording", "Field Notes"), ("oral history", "Oral History"),
         ("press conference", "Press Conference"), ("news briefing|briefing", "Briefing"),
         ("dispatch", "Dispatch"), ("report|reporting|reportage", "Report"),
-        ("commentary", "Commentary"), ("journal|diary", "Journal")
+        ("subject", "Subject"), ("meeting", "Meeting"), ("conversation", "Conversation"), ("reflection", "Reflection"), ("commentary", "Commentary"), ("journal|diary", "Journal")
     ]
     public static func firstMeaningfulSentence(_ text: String) -> String {
         let tokenizer = NLTokenizer(unit: .sentence)

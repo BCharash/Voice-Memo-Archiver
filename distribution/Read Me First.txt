@@ -39,114 +39,56 @@ Compatibility with other Voice Memos database layouts is still being tested.
 For opening guidance: https://support.apple.com/en-us/102445
 
 
-OPTIONAL FILENAME LAB — CHECKPOINT 1
+PRODUCTION TRANSCRIPTION AND NAMING (VERSION 0.9.0, BUILD 18)
 
-Click a recording row, then Filename Lab in its details. Download Model once
-(about 148 MB), choose the spoken language, and Analyze Recording. Start with a
-short recording; this checkpoint supports up to 30 minutes. Listen or click a
-transcript timestamp to compare what Whisper heard. You can cancel analysis or
-release the loaded model from memory. The downloaded model is kept for next time.
+After exporting, choose Transcribe Saved Archive, or open the Transcripts tab and
+use Open Saved Archive. Choose Base or Small, download the selected model once,
+and set the spoken language. Intel uses CPU. Apple Silicon offers Metal + CPU;
+please report its actual backend and performance when testing that option.
 
-This first checkpoint checks transcription only. Filename suggestions come later.
-It does not change recording titles or archive filenames. Audio and transcripts
-stay on your Mac; the optional public model download requires internet initially.
-No GitHub account or login is required.
+Transcribe Archive / Continue writes each completed TXT immediately into the
+archive's transcription folder. Existing audio files stay in place. Stop keeps
+completed transcripts. Reopen the archive and continue to skip matching saved
+results; an interrupted recording is processed again. No permanent JSON inventory
+is created. Long audio is processed in bounded windows; check accuracy by listening.
 
+Optionally download the subject model to suggest filenames after transcription.
+Open Naming, select a recording, then keep, edit or choose a suggested filename.
+Review Rename lists the audio and linked TXT changes before you apply them.
+The audio player remains independent so you can listen while reading the text.
+TXT names follow Memora's yyyy-mm-dd - audio basename - model.txt convention.
 
-CPU / METAL COMPARISON (BUILD 13)
+VMA checks dependencies inside this archive folder. Other indexes or combined
+outputs may block renaming and need rebuilding in Memora. Dependencies elsewhere
+must be checked separately. Do naming work before importing this archive elsewhere.
+If a rename is interrupted, reopen the folder and use Review Pending Rename.
+Keep its hidden .vma-rename-* recovery folder until the operation completes.
+Suggestions are kept in memory and can be regenerated; saved TXT files retain
+recording identity and completion information for recovery.
 
-In Filename Lab, choose CPU or Metal before Analyze Recording. To compare speed,
-use the same recording and language, run CPU twice, then Metal twice. Compare the
-second transcription time for each: the first run includes loading the model.
-Recent results separate preparation, model load/check, transcription and total.
-Metal may fall back to CPU; check the backend message below the timings. Both
-options are included in this app and use your existing Base model download.
+The optional Filename Lab remains available alongside this production workflow.
 
-Metal acceleration is offered for Apple Silicon. The bundled framework failed
-Intel GPU qualification, so this build explicitly uses CPU on Intel even when
-Metal is selected. Apple Silicon GPU behavior still needs on-device testing.
+OPTIONAL FILENAME LAB
 
+Select a source recording and open Filename Lab. Choose Base (about 148 MB) or
+Small (about 488 MB), language and CPU threads. Download the selected weights
+once. Download Subject Model (about 1.12 GB) for local Qwen subject suggestions.
+No account or API key is needed. The ZIP does not contain model weights.
 
-THREE FILENAME SUGGESTIONS (BUILD 14)
+Transcribe & Suggest Four transcribes the recording once and compares the first
+meaningful sentence, first two meaningful sentences, first 30 seconds and all
+text. This lab supports recordings up to 30 minutes. Titles are proposals: review
+the supporting quotes and edit before using them. Dream/Interview categories are
+preserved when recognized; no interpretation of dreams is intended.
 
-Select a recording and open Filename Lab. Analyze First 30 s fills two editable
-suggestions: Opening sentences and Opening 30 seconds. Analyze Full Recording
-fills the third, Full transcript, while retaining the first two. Try the short
-option first to see whether it is sufficient. Recordings must currently be no
-longer than 30 minutes. For audio under 30 seconds, suggestions may be identical.
+The lab's Use Filename changes the pre-export name draft, not Voice Memos or
+existing archives. Save Transcript in the lab remains a manual plain-text export;
+use the production Transcripts tab for automatic Memora-compatible archive TXT.
+You can retry subject identification from cached text without transcribing again.
+The lab and player use independent windows. Listen while reading or scrolling.
 
-The app selects wording locally from Whisper's transcript; it does not download
-a second AI model or upload your audio. Recognized introductory labels such as
-Dream and Interview are retained. Generated names omit dates and UUIDs. Review
-Source wording, edit any suggestion, then choose Use Filename to apply it to the
-archive copy's name. This does not rename Voice Memos or export audio. Preview
-Selected remains necessary before export, including checks for duplicate names.
-
-
-SUBJECT IDENTIFICATION WITH A LOCAL LANGUAGE MODEL (BUILD 15)
-
-The filename lab now uses Qwen2.5 1.5B Instruct to identify a recording's subject,
-rather than selecting transcript words. Download Subject Model once (about
-1.12 GB, separate from Whisper). No account or API key is needed. The app verifies
-the model and stores it locally; the ZIP does not include these model weights.
-
-Analyze First 30 s gives two subject proposals: opening sentences and the entire
-30-second clip. Analyze Full Recording gives the third. You can retry using
-Identify Subjects from Cached Text without repeating transcription. If you
-transcribed first and downloaded the subject model afterward, use this button.
-The cached text is temporary and clears when selecting a different recording.
-
-Review the supporting quotes and edit before using a name. The model can be
-wrong; a matching quote does not guarantee a correct subject. Dream/Interview
-labels are retained when recognized. Dates are omitted by instruction; review
-names for mistakes. The model is asked not to invent psychological dream meanings.
-Nothing changes in Voice Memos. Use Filename updates only the archive-name draft;
-preview and export remain separate actions.
-
-Audio and text stay on this Mac. The subject model loads for each pass, then its
-process exits and releases memory; the download stays on disk. Long transcripts
-are processed in parts and combined, which can take longer and lose nuance.
-Cancel stops analysis. CPU works on Intel; Apple Silicon Metal is an experimental
-option requiring recipient testing. Python/Xcode are not needed to run the ZIP.
-
-
-ONE TRANSCRIPTION, THREE TITLES (BUILD 16)
-
-Startup and Refresh show Loading Audio Files with a spinner. In Filename Lab,
-Transcribe & Suggest All Three now transcribes the full recording once, then
-shows separate subject titles from the first meaningful sentence, the first
-30 seconds, and all text. Word timing is estimated; words crossing the 30-second
-boundary are excluded. This replaces the earlier two audio-analysis buttons.
-
-Generate All Three Titles retries from cached text without transcribing again.
-Transcribe Again explicitly reruns audio recognition. The current cache survives
-reopening the lab for unchanged audio; choosing another recording or quitting
-clears it. Save Transcript lets you keep the full text in a chosen .txt file.
-No transcript is saved automatically, and Voice Memos is never renamed or edited.
-
-CPU worker threads can be adjusted for both models. More threads are not always
-faster; compare the displayed timings. To apply new settings to cached audio,
-choose Transcribe Again. Intel still uses CPU; Apple Silicon Metal behavior needs
-recipient testing. Both model downloads from earlier builds are reused.
-
-
-BASE/SMALL AND FOUR SUBJECT TITLES (BUILD 17)
-
-Open Filename Lab and select Base or Small under Transcription model. Base is
-about 148 MB; Small is about 488 MB and may improve recognition at the cost of
-more memory and processing time. Download the selected model once. Both can stay
-on disk, but only one Whisper model is loaded. The subject-model download is
-unchanged. Switching Base/Small prompts a fresh transcription; cached labels and
-timings show which model actually produced the text.
-
-Transcribe Base/Small & Suggest Four produces titles from the first meaningful
-sentence, first two meaningful sentences, first 30 seconds, and all text. The
-sentence inputs skip introductory dates/category wording and are not fixed-time
-clips. This version still transcribes the full recording once; automatic early
-stopping after one/two sentences comes later. Review before Use Filename.
-
-The lab and player now open in separate nonmodal windows. Listen while scrolling
-the transcript or using the library. You can move the floating player aside.
-Closing the lab leaves audio playing; Close Player stops it. Cancel or finish an
-active analysis before closing the lab. Refresh deliberately stops playback.
-Save Transcript still exports the full text to a location you choose.
+Both Base and Small may stay downloaded, but only one Whisper model is resident.
+The subject helper releases memory between passes. CPU works on Intel; Apple
+Silicon Metal still needs testing on the recipient's hardware. Check the actual
+backend message rather than assuming a requested option ran on the GPU.
+Model downloads need internet; audio processing and subject analysis stay local.

@@ -7,7 +7,7 @@ public enum AudioDecoder {
     public static let maximumSeconds = 30.0 * 60
     /// AVAssetReader supplies consecutive, resampled PCM buffers without a mutable
     /// converter input callback. Only this recording's mono samples are retained.
-    public static func samples(from url: URL, limitSeconds: Double? = nil, cancelled: @escaping () -> Bool,
+    public static func samples(from url: URL, limitSeconds: Double? = nil, startSeconds: Double = 0, cancelled: @escaping () -> Bool,
                                progress: (Double) -> Void = { _ in }) async throws -> [Float] {
         if cancelled() { throw CancellationError() }
         let asset = AVURLAsset(url: url)
@@ -16,13 +16,14 @@ public enum AudioDecoder {
         guard tracks.count == 1, let track = tracks.first else {
             throw LabError("This lab checkpoint requires one readable audio track.")
         }
-        guard duration.isFinite, duration > 0, duration <= maximumSeconds else {
+        guard duration.isFinite, duration > 0, startSeconds.isFinite, startSeconds >= 0, startSeconds < duration, (limitSeconds != nil || duration <= maximumSeconds) else {
             throw LabError("This first lab checkpoint supports recordings up to 30 minutes. Choose a shorter recording; audio is never silently truncated.")
         }
         if let limitSeconds, !limitSeconds.isFinite || limitSeconds <= 0 { throw LabError("Invalid audio analysis limit.") }
-        let targetSeconds = min(duration, limitSeconds ?? duration)
+        let targetSeconds = min(duration - startSeconds, limitSeconds ?? duration)
+        guard targetSeconds <= maximumSeconds else { throw LabError("Decode windows must be at most 30 minutes.") }
         let reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: targetSeconds, preferredTimescale: 16_000))
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: startSeconds, preferredTimescale: 16_000), duration: CMTime(seconds: targetSeconds, preferredTimescale: 16_000))
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,

@@ -69,7 +69,7 @@ final class FilenameLabModel: ObservableObject {
         }
     }
     func download() {
-        guard !busy else { return }
+        guard !busy, !ArchiveWorkspace.shared.busy else { return }
         let choice = whisperModel
         let store = ModelStore.whisper(choice)
         begin("Downloading \(choice.name)…", download: true)
@@ -94,7 +94,7 @@ final class FilenameLabModel: ObservableObject {
         }
     }
     func downloadSubject() {
-        guard !busy else { return }
+        guard !busy, !ArchiveWorkspace.shared.busy else { return }
         begin("Downloading subject model…", download: true)
         let id = operation
         task = Task {
@@ -113,7 +113,7 @@ final class FilenameLabModel: ObservableObject {
         }
     }
     func identifyCachedSubjects() {
-        guard !busy, subjectAvailable, !subjectSources.isEmpty else { return }
+        guard !busy, !ArchiveWorkspace.shared.busy, subjectAvailable, !subjectSources.isEmpty else { return }
         begin("Identifying subjects from cached transcripts…", download: false)
         let flag = LabCancellation(); cancellation = flag
         let sources = subjectSources, id = operation
@@ -160,7 +160,7 @@ final class FilenameLabModel: ObservableObject {
         }
     }
     func analyze() {
-        guard !busy, available, let recording else { return }
+        guard !busy, !ArchiveWorkspace.shared.busy, available, let recording else { return }
         begin("Preparing analysis…", download: false)
         transcript = nil
         subjectSources = [:]; suggestions = []; suggestionDrafts = [:]; subjectRun = nil
@@ -219,7 +219,7 @@ final class FilenameLabModel: ObservableObject {
         phase = "Cancelling…"; fraction = nil
     }
     func release() {
-        guard !busy else { return }
+        guard !busy, !ArchiveWorkspace.shared.busy else { return }
         busy = true
         Task {
             await WhisperEngine.shared.unload()

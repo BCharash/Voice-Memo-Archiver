@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import InventoryCore
 import TranscriptionCore
+import ArchiveCore
 
 @main
 struct VoiceMemoArchiverApp: App {
@@ -142,6 +143,7 @@ final class ArchiveModel: ObservableObject {
         }
     }
     func export() {
+        guard !ArchiveWorkspace.shared.busy, !FilenameLabModel.shared.busy else { error = "Wait for the current analysis to finish."; return }
         guard let plan, let destination else { return }
         busy = true; progress = 0; message = "Copying and verifying your recordings…"
         let selection = selected; let reader = reader; let filenames = filenameDrafts
@@ -156,6 +158,10 @@ final class ArchiveModel: ObservableObject {
                 result = try await task.value
                 let verified = result?.receipt.entries.filter { $0.result == "verified" }.count ?? 0
                 message = "Finished · \(verified) recordings verified"
+                let dates = Dictionary(result!.receipt.entries.compactMap { entry -> (String, Date)? in
+                    guard entry.result == "verified", let path = entry.relativePath, let date = entry.recordingDateUTC else { return nil }; return (path, date)
+                }, uniquingKeysWith: { first, _ in first })
+                ArchiveWorkspace.shared.load(destination, dates: dates)
             } catch {
                 self.error = error is CancellationError
                     ? "Export stopped. Verified copies already saved remain in the selected folder."
@@ -173,6 +179,7 @@ struct ArchiveWindow: View {
     @StateObject private var model = ArchiveModel()
     @StateObject private var playback = AudioPlaybackModel.shared
     @StateObject private var lab = FilenameLabModel.shared
+    @StateObject private var workspace = ArchiveWorkspace.shared
     @State private var focused: Int64?
     @State private var showingAccessHelp = false
     private let accent = Color.indigo
@@ -185,7 +192,7 @@ struct ArchiveWindow: View {
                 header
                 HSplitView {
                     library.frame(minWidth: 430)
-                    destinationPanel.frame(minWidth: 310, idealWidth: 355, maxWidth: 410)
+                    destinationPanel.frame(minWidth: 370, idealWidth: 490, maxWidth: 800)
                 }
                 footer
             }
@@ -400,6 +407,15 @@ struct ArchiveWindow: View {
     }
     private var destinationPanel: some View {
         VStack(spacing: 0) {
+            Picker("Output", selection: $workspace.tab) {
+                ForEach(["Archive", "Transcripts", "Naming"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented).padding(12)
+            if workspace.tab == "Archive" { archivePanel.disabled(workspace.busy) }
+            else { ProductionArchiveView(workspace: workspace, naming: workspace.tab == "Naming").disabled(model.busy) }
+        }
+    }
+    private var archivePanel: some View {
+        VStack(spacing: 0) {
             ArchiveAreaHeading(title: "Audio File Destination", subtitle: "Choose where your audio files will be saved", symbol: "folder")
             ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -466,6 +482,7 @@ struct ArchiveWindow: View {
                         Text("Row \(entry.row): \(entry.reasons.joined(separator: "; "))").font(.caption)
                     }
                     Text("Verification results are shown here. No JSON report is saved in your destination.").font(.caption).foregroundStyle(.secondary)
+                    Button("Transcribe Saved Archive…") { workspace.tab = "Transcripts" }
                     Button("Show Destination in Finder") { NSWorkspace.shared.open(result.destination) }
                 }
             }.padding(18).disabled(model.busy)

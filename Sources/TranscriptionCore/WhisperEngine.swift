@@ -95,7 +95,7 @@ public actor WhisperEngine {
         if let context { whisper_free(context) }
         context = nil; loadedURL = nil; loadedVariant = nil; loadedBackend = nil
     }
-    public func transcribe(audio: URL, model: URL, variant: WhisperModelChoice = .base, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cpuThreads: Int = 4, cancellation: LabCancellation,
+    public func transcribe(audio: URL, model: URL, variant: WhisperModelChoice = .base, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cpuThreads: Int = 4, windowStart: Double = 0, windowDuration: Double? = nil, cancellation: LabCancellation,
                            progress: @escaping @Sendable (LabProgress) -> Void = { _ in }) async throws -> LabTranscript {
         guard !processing else { throw LabError("The lab already has an active analysis.") }
         processing = true
@@ -104,7 +104,7 @@ public actor WhisperEngine {
         if cancellation.isCancelled { throw CancellationError() }
         let sourceBefore = try AudioSourceIdentity.capture(audio)
         let start = ProcessInfo.processInfo.systemUptime
-        let decoded = try await AudioDecoder.samples(from: audio, limitSeconds: scope == .opening ? 30 : nil, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
+        let decoded = try await AudioDecoder.samples(from: audio, limitSeconds: windowDuration ?? (scope == .opening ? 30 : nil), startSeconds: windowStart, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
         if cancellation.isCancelled { throw CancellationError() }
         let sampleCount = scope.sampleCount(available: decoded.count, rate: AudioDecoder.sampleRate)
         let samples = sampleCount == decoded.count ? decoded : Array(decoded.prefix(sampleCount))

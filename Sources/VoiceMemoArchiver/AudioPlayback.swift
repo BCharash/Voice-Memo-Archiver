@@ -15,15 +15,17 @@ final class AudioPlaybackModel: NSObject, ObservableObject, AVAudioPlayerDelegat
     private var timer: Timer?
 
     func open(_ recording: Recording, reader: LibraryReader) throws {
+        try open(url: reader.playbackURL(for: recording), title: recording.title ?? "Untitled recording")
+    }
+    func open(url: URL, title: String) throws {
         stop()
-        let url = try reader.playbackURL(for: recording)
         let audio = try AVAudioPlayer(contentsOf: url)
         guard audio.prepareToPlay(), audio.duration.isFinite, audio.duration > 0 else {
             throw PlaybackError("This recording cannot be played locally.")
         }
         audio.delegate = self
         player = audio
-        title = recording.title ?? "Untitled recording"
+        self.title = title
         duration = audio.duration
         guard audio.play() else { stop(); throw PlaybackError("Audio playback could not start.") }
         playing = true
