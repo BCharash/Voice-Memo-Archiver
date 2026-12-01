@@ -69,6 +69,9 @@ struct ArchiveAreaHeading: View {
     let title: String
     let subtitle: String
     let symbol: String
+    var folderPath = false
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol).font(.title3).foregroundStyle(.indigo)
@@ -76,9 +79,11 @@ struct ArchiveAreaHeading: View {
                 .background(Color.indigo.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 18, weight: .semibold, design: .rounded))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(subtitle).font(folderPath ? .system(size: 14, weight: .medium) : .caption)
+                    .foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled).help(subtitle)
             }
             Spacer(minLength: 0)
+            if let actionTitle, let action { Button(actionTitle, action: action).controlSize(.small) }
         }
         .padding(.horizontal, 18).frame(height: 82)
         .frame(maxWidth: .infinity, alignment: .leading)

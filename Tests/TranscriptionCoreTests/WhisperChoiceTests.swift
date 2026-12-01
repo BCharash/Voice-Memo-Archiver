@@ -38,4 +38,13 @@ final class WhisperChoiceTests: XCTestCase {
         print("Small qualification: cold total \(first.elapsedSeconds)s; resident inference \(second.transcriptionSeconds)s; \(first.audioSeconds)s public audio; CPU.")
         await engine.unload()
     }
+    func testLargeCannotAcceptBaseWeights() async throws {
+        let env=ProcessInfo.processInfo.environment
+        guard let base=env["VOICE_MEMO_TEST_MODEL"],let audio=env["VOICE_MEMO_TEST_AUDIO"] else{throw XCTSkip("Provide public model/audio fixtures.")}
+        do {
+            _ = try await WhisperEngine().transcribe(audio:URL(fileURLWithPath:audio),model:URL(fileURLWithPath:base),variant:.large,cancellation:LabCancellation())
+            XCTFail("Large must verify its own weights rather than silently using Base")
+        } catch {XCTAssertTrue(error is LabError)}
+    }
+
 }

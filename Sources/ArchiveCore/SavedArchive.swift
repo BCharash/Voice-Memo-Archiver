@@ -12,8 +12,9 @@ public struct SavedAudio: Identifiable, Sendable {
   public var sourceIdentity: AudioSourceIdentity? = nil
 }
 public struct SavedDocument: Identifiable, Sendable {
-  public var id: String { path }
+  public var id: String { (root?.path ?? "") + "/" + path }
   public let path: String
+  public var root: URL? = nil
   public var transcript: MemoraTranscript
 }
 public struct SavedArchive: Sendable {
@@ -26,7 +27,9 @@ public struct SavedArchive: Sendable {
   public var transcriptionIssues: [String] {
     warnings.filter { !$0.hasPrefix("External dependency") }
   }
-  public static func scan(_ folder: URL, dates: [String: Date] = [:]) async throws -> SavedArchive {
+  public static func scan(
+    _ folder: URL, dates: [String: Date] = [:], transcriptDestination: URL? = nil
+  ) async throws -> SavedArchive {
     let root = try SafeFiles.canonicalRoot(folder)
     let children = try FileManager.default.contentsOfDirectory(
       at: root,
@@ -119,6 +122,34 @@ public struct SavedArchive: Sendable {
         }
       }
     }
+    if let transcriptDestination,
+      !transcriptDestination.resolvingSymlinksInPath().path.hasPrefix(root.path + "/"),
+      transcriptDestination.resolvingSymlinksInPath().path != root.path
+    {
+      let external = try SafeFiles.canonicalRoot(transcriptDestination)
+      for url in try FileManager.default.contentsOfDirectory(
+        at: external, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+      {
+        let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+        guard url.pathExtension.lowercased() == "txt" else {
+          if ["json", "docx", "html", "pdf"].contains(url.pathExtension.lowercased()) {
+            warnings.append(
+              "External dependency may need rebuilding in Memora: \(url.lastPathComponent)")
+          }
+          continue
+        }
+        let data = try SafeFiles.read(ScopedFile(path: url.lastPathComponent), roots: [external])
+        if let text = String(data: data, encoding: .utf8), text.contains("Recording ID:") {
+          do {
+            documents.append(
+              SavedDocument(
+                path: url.lastPathComponent, root: external,
+                transcript: try MemoraTranscript.parse(text)))
+          } catch { warnings.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+        }
+      }
+    }
     for index in audio.indices {
       if let id = audio[index].identity?.id,
         let date = documents.first(where: { $0.transcript.identity.id == id })?.transcript.date
@@ -136,10 +167,12 @@ public struct SavedArchive: Sendable {
       root: root, audio: audio, documents: documents, archiveID: archiveIDs.first ?? UUID(),
       warnings: warnings, pendingRenames: pending)
   }
-  public func completed(_ item: SavedAudio, model: String) throws -> Bool {
+  public func completed(_ item: SavedAudio, model: String, destination: URL? = nil) throws -> Bool {
     guard let identity = item.identity else { return false }
-    let matches = documents.filter {
-      $0.transcript.identity.id == identity.id && $0.transcript.model == model
+    let targetFolder=(destination ?? root.appendingPathComponent("transcription")).resolvingSymlinksInPath().standardizedFileURL.path
+    let matches = documents.filter { document in
+      let documentFolder=(document.root ?? root).appendingPathComponent(document.path).deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+      return document.transcript.identity.id == identity.id && document.transcript.model == model && documentFolder == targetFolder
     }
     guard !matches.isEmpty else { return false }
     let digest = try SafeFiles.digest(ScopedFile(path: item.name), roots: [root])
@@ -152,7 +185,8 @@ public struct SavedArchive: Sendable {
     }
     return true
   }
-  public func save(_ transcript: MemoraTranscript) throws -> SavedDocument {
+  public func save(_ transcript: MemoraTranscript, destination: URL? = nil) throws -> SavedDocument
+  {
     guard pendingRenames.isEmpty, transcriptionIssues.isEmpty else {
       throw ArchiveError("Review archive warnings or pending renames before adding transcripts.")
     }
@@ -162,11 +196,42 @@ public struct SavedArchive: Sendable {
     guard transcript.extra.allSatisfy({ !$0.contains(where: { $0.isNewline || $0 == "\0" }) })
     else { throw ArchiveError("An archive folder name cannot be represented in TXT metadata.") }
     _ = try MemoraTranscript.parse(transcript.text)
-    try SafeFiles.mkdir("transcription", roots: [root])
-    let target = MemoraTranscript.unique(
-      transcript.filename, folder: "transcription", roots: [root])
-    try SafeFiles.writeNew(Data(transcript.text.utf8), to: target, roots: [root])
-    return SavedDocument(path: target.path, transcript: transcript)
+    let targetRoot: URL
+    if let destination {
+      targetRoot = try SafeFiles.canonicalRoot(destination)
+    } else {
+      try SafeFiles.mkdir("transcription", roots: [root])
+      targetRoot = root.appendingPathComponent("transcription")
+    }
+    let target = MemoraTranscript.unique(transcript.filename, folder: "", roots: [targetRoot])
+    let text = try MemoraTranscript.renamedText(
+      transcript.text, audioName: transcript.audioName, transcriptPath: target.path,
+      audioHash: transcript.audioHash
+    )
+    .replacingOccurrences(
+      of: "Audio Relative Path: \(transcript.audioName)\n",
+      with:
+        "Audio Relative Path: \(Self.relativePath(from:targetRoot,to:root.appendingPathComponent(transcript.audioName)))\n"
+    )
+    try SafeFiles.writeNew(Data(text.utf8), to: target, roots: [targetRoot])
+    let prefix = root.path + "/"
+    if targetRoot.path.hasPrefix(prefix) {
+      return SavedDocument(
+        path: String(targetRoot.path.dropFirst(prefix.count)) + "/" + target.path,
+        transcript: transcript)
+    }
+    if targetRoot.path == root.path {
+      return SavedDocument(path: target.path, transcript: transcript)
+    }
+    return SavedDocument(path: target.path, root: targetRoot, transcript: transcript)
+  }
+  public static func relativePath(from folder: URL, to file: URL) -> String {
+    let a = folder.resolvingSymlinksInPath().pathComponents
+    let b = file.resolvingSymlinksInPath().pathComponents
+    let common = zip(a, b).prefix(while: { $0 == $1 }).count
+    return (Array(repeating: "..", count: a.count - common) + b.dropFirst(common)).joined(
+      separator: "/")
+
   }
 }
 public struct ArchiveTranscription: Sendable {

@@ -15,17 +15,84 @@ final class ArchiveWorkspace: ObservableObject {
   @Published var selection: String?
   @Published var draft = ""
   @Published var proposals: [String: [String]] = [:]
-  @Published var choice: WhisperModelChoice = .small
-  @Published var backend: LabBackend = LabBackend.supportsMetal ? .metal : .cpu
-  @Published var language = "en"
-  @Published var threads = min(4, ProcessInfo.processInfo.activeProcessorCount)
-  @Published var suggest = true
+  @Published var choice: WhisperModelChoice = .small {
+    didSet { defaults.set(choice.rawValue, forKey: "transcription.model") }
+  }
+  @Published var backend: LabBackend = LabBackend.supportsMetal ? .metal : .cpu {
+    didSet { defaults.set(backend.rawValue, forKey: "transcription.backend") }
+  }
+  @Published var language = "en" {
+    didSet { defaults.set(language, forKey: "transcription.language") }
+  }
+  @Published var threads = min(4, ProcessInfo.processInfo.activeProcessorCount) {
+    didSet { defaults.set(threads, forKey: "transcription.threads") }
+  }
+  @Published var suggest = true {
+    didSet { defaults.set(suggest, forKey: "transcription.suggest") }
+  }
   @Published var modelReady = false
   @Published var subjectReady = false
   @Published var progress = 0.0
   @Published var lastBackend = ""
   @Published var failures: [String] = []
   @Published var renamePlan: ArchiveRenamePlan?
+  @Published var checked: Set<String> = []
+  @Published var search = ""
+  @Published var customTranscriptDestination: URL? {
+    didSet { defaults.set(customTranscriptDestination?.path, forKey: "transcription.destination") }
+  }
+  private let defaults: UserDefaults
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    choice =
+      defaults.string(forKey: "transcription.model").flatMap(WhisperModelChoice.init(rawValue:))
+      ?? .small
+    let savedBackend = defaults.string(forKey: "transcription.backend").flatMap(
+      LabBackend.init(rawValue:))
+    backend = LabBackend.supportsMetal ? (savedBackend ?? .metal) : .cpu
+    language =
+      ["en", "pt", "auto"].contains(defaults.string(forKey: "transcription.language") ?? "")
+      ? defaults.string(forKey: "transcription.language")! : "en"
+    let savedThreads = defaults.integer(forKey: "transcription.threads")
+    threads = max(
+      1, min(savedThreads > 0 ? savedThreads : 4, ProcessInfo.processInfo.activeProcessorCount))
+    suggest =
+      defaults.object(forKey: "transcription.suggest") == nil
+      ? true : defaults.bool(forKey: "transcription.suggest")
+    customTranscriptDestination = defaults.string(forKey: "transcription.destination").map {
+      URL(fileURLWithPath: $0, isDirectory: true)
+    }
+  }
+  var transcriptDestination: URL? {
+    customTranscriptDestination
+      ?? archive?.root.appendingPathComponent("transcription", isDirectory: true)
+  }
+  func chooseTranscriptDestination() {
+    guard !busy else { return }
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.prompt = "Choose Transcript Destination"
+    if panel.runModal() == .OK, let url = panel.url {
+      customTranscriptDestination = url
+      if let root = archive?.root { load(root, preserveProposals: true) }
+    }
+  }
+  func useDefaultTranscriptDestination() {
+    customTranscriptDestination = nil
+    if let root = archive?.root { load(root, preserveProposals: true) }
+  }
+  func selectAll(_ value: Bool, naming: Bool = false) {
+    let names = visibleAudio(naming: naming).filter { $0.issue == nil }.map(\.name)
+    if value { checked.formUnion(names) } else { checked.subtract(names) }
+  }
+  func visibleAudio(naming: Bool) -> [SavedAudio] {
+    (archive?.audio ?? []).filter { item in
+      (!naming || archive!.documents.contains { $0.transcript.identity.id == item.identity?.id })
+        && (search.isEmpty || item.name.localizedStandardContains(search))
+    }
+  }
   private var cancellation: LabCancellation?
   private var task: Task<Void, Never>?
   var current: SavedAudio? { archive?.audio.first { $0.name == selection } }
@@ -53,7 +120,11 @@ final class ArchiveWorkspace: ObservableObject {
     renamePlan = nil
     task = Task {
       do {
-        archive = try await Task.detached { try await SavedArchive.scan(url, dates: dates) }.value
+        let destination = customTranscriptDestination
+        archive = try await Task.detached {
+          try await SavedArchive.scan(url, dates: dates, transcriptDestination: destination)
+        }.value
+        checked.formIntersection(Set(archive?.audio.map(\.name) ?? []))
         if !preserveProposals { proposals = [:] }
         select(selecting ?? archive?.audio.first?.name)
         message =
@@ -64,7 +135,10 @@ final class ArchiveWorkspace: ObservableObject {
     }
   }
   func availability() async {
-    modelReady = await ModelStore.whisper(choice).isAvailable()
+    let selected=choice
+    let ready=await ModelStore.whisper(selected).isAvailable()
+    guard selected==choice else{return}
+    modelReady=ready
     subjectReady = await ModelStore.subject.isAvailable()
   }
   func select(_ name: String?) {
@@ -99,6 +173,12 @@ final class ArchiveWorkspace: ObservableObject {
       error = "Review the archive warnings before transcribing."
       return
     }
+    let selectedItems = snapshot.audio.filter { checked.contains($0.name) }
+    guard !selectedItems.isEmpty else {
+      error = "Select recordings to transcribe."
+      return
+    }
+    let destination = customTranscriptDestination
     let choice = choice
     let backend = backend
     let language = language
@@ -113,23 +193,23 @@ final class ArchiveWorkspace: ObservableObject {
       let weights = await ModelStore.whisper(choice).modelURL
       let qwen = await ModelStore.subject.modelURL
       var completed = 0
-      for item in snapshot.audio {
+      for item in selectedItems {
         if token.isCancelled || Task.isCancelled { break }
         defer {
           completed += 1
-          progress = Double(completed) / Double(max(1, snapshot.audio.count))
+          progress = Double(completed) / Double(max(1, selectedItems.count))
         }
         do {
           guard item.issue == nil, let identity = item.identity else {
             throw ArchiveError(item.issue ?? "Unknown audio identity.")
           }
           if try await Task.detached(operation: {
-            try snapshot.completed(item, model: choice.rawValue.lowercased())
+            try snapshot.completed(item, model: choice.transcriptModel, destination: destination)
           }).value {
             message = "Already saved: \(item.name)"
             continue
           }
-          message = "Transcribing \(completed+1)/\(snapshot.audio.count) · \(item.name)"
+          message = "Transcribing \(completed+1)/\(selectedItems.count) · \(item.name)"
           let hash = try await Task.detached {
             try SafeFiles.digest(ScopedFile(path: item.name), roots: [snapshot.root])
           }.value
@@ -146,13 +226,15 @@ final class ArchiveWorkspace: ObservableObject {
           else { throw ArchiveError("Audio changed; transcript was not saved.") }
           var transcript = MemoraTranscript(
             audioName: item.name, archiveID: snapshot.archiveID, identity: identity,
-            model: choice.rawValue.lowercased(), date: item.date, duration: item.duration,
+            model: choice.transcriptModel, date: item.date, duration: item.duration,
             audioHash: hash, body: output.text)
           transcript.extra = [
             "Original Audio Folder: \(snapshot.root.lastPathComponent)",
             "VMA Backend: \(output.backend)",
           ]
-          let saved = try await Task.detached { try snapshot.save(transcript) }.value
+          let saved = try await Task.detached {
+            try snapshot.save(transcript, destination: destination)
+          }.value
           lastBackend = output.backend
           archive?.documents.append(saved)
           message = "Saved \(saved.path) · \(output.backend)"
@@ -224,10 +306,15 @@ final class ArchiveWorkspace: ObservableObject {
   func finishRename(apply: Bool) {
     guard let plan = renamePlan, let root = archive?.root, !busy else { return }
     busy = true
+    let authorized = customTranscriptDestination.map { [$0] } ?? []
     task = Task {
       do {
         try await Task.detached {
-          if apply { try plan.apply(root: root) } else { try plan.cancelReview(root: root) }
+          if apply {
+            try plan.apply(root: root, authorizedTranscriptRoots: authorized)
+          } else {
+            try plan.cancelReview(root: root)
+          }
         }.value
         renamePlan = nil
         busy = false

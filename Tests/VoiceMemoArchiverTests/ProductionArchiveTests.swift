@@ -27,7 +27,7 @@ final class ProductionArchiveTests: XCTestCase {
     workspace.select(item.name)
     XCTAssertEqual(workspace.draft, item.name)
     let view = NSHostingView(
-      rootView: ProductionArchiveView(workspace: workspace, naming: true).background(
+      rootView: ProductionArchiveView(workspace: workspace, naming: true, automaticallySuggest: false).background(
         Color(nsColor: .controlBackgroundColor)))
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 500, height: 850),

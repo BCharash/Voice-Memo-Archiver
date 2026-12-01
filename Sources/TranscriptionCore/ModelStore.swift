@@ -16,10 +16,13 @@ public enum BaseModel {
 }
 
 public enum WhisperModelChoice: String, CaseIterable, Identifiable, Sendable {
-    case base = "Base", small = "Small"
+    case base = "Base", small = "Small", large = "Large v3"
     public var id: String { rawValue }
     public var name: String { "Whisper " + rawValue + " (multilingual)" }
-    public var specification: ModelSpecification { self == .base ? .whisper : .small }
+    public var transcriptModel: String { self == .large ? "large-v3" : rawValue.lowercased() }
+    public var specification: ModelSpecification {
+        switch self { case .base: return .whisper; case .small: return .small; case .large: return .large }
+    }
     public var downloadMB: Int64 { (specification.bytes + 500_000) / 1_000_000 }
 }
 
@@ -31,6 +34,10 @@ public struct ModelSpecification: Sendable {
     public init(filename: String, bytes: Int64, sha256: String, url: URL) {
         self.filename = filename; self.bytes = bytes; self.sha256 = sha256; self.url = url
     }
+    public static let large = ModelSpecification(
+        filename: "ggml-large-v3-64d182b4.bin", bytes: 3_095_033_483,
+        sha256: "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+        url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3.bin")!)
     public static let small = ModelSpecification(
         filename: "ggml-small-1be3a9b2.bin", bytes: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
@@ -69,7 +76,10 @@ public enum ModelIntegrity {
 public actor ModelStore {
     public static let shared = ModelStore()
     public static let small = ModelStore(specification: .small)
-    public static func whisper(_ choice: WhisperModelChoice) -> ModelStore { choice == .base ? .shared : .small }
+    public static let large = ModelStore(specification: .large)
+    public static func whisper(_ choice: WhisperModelChoice) -> ModelStore {
+        switch choice { case .base: return .shared; case .small: return .small; case .large: return .large }
+    }
     public static let subject = ModelStore(specification: SubjectModel.specification)
     public let directory: URL
     private var downloading = false

@@ -18,8 +18,9 @@ Xcode, Terminal commands and an Apple Developer membership are not needed to run
    Archiver loads automatically; use Refresh if you opened Voice Memos later.
 8. Start with one or two recordings. Use the play button to listen and the pencil
    to edit the exported filename. Original Voice Memos titles stay unchanged.
-9. Choose Destination, select a folder, then Preview Selected. Review exclusions,
-   warnings and filenames before clicking Export Recordings.
+9. In Audio File Destination, click Choose and select a folder. Checked recordings
+   fill the destination table immediately. Review row warnings and exclusions,
+   then click Export N Recordings beside the search field.
 10. Review the verified/failed counts and play the exported copies. Audio files
     are saved directly into the folder you chose. Existing files are preserved.
 
@@ -39,26 +40,34 @@ Compatibility with other Voice Memos database layouts is still being tested.
 For opening guidance: https://support.apple.com/en-us/102445
 
 
-PRODUCTION TRANSCRIPTION AND NAMING (VERSION 0.9.0, BUILD 18)
+PRODUCTION TRANSCRIPTION AND NAMING (VERSION 0.10.0, BUILD 19)
 
-After exporting, choose Transcribe Saved Archive, or open the Transcripts tab and
-use Open Saved Archive. Choose Base or Small, download the selected model once,
-and set the spoken language. Intel uses CPU. Apple Silicon offers Metal + CPU;
-please report its actual backend and performance when testing that option.
+After exporting, choose Transcribe, or use the upper Transcripts tab and Open
+Archive. Check the audio files to transcribe; Select All and Deselect All control
+the checked batch. Highlighting a row is separate and lets you listen or read.
 
-Transcribe Archive / Continue writes each completed TXT immediately into the
-archive's transcription folder. Existing audio files stay in place. Stop keeps
-completed transcripts. Reopen the archive and continue to skip matching saved
-results; an interrupted recording is processed again. No permanent JSON inventory
-is created. Long audio is processed in bounded windows; check accuracy by listening.
+Open Transcription Settings to choose Base, Small or Large v3, language, hardware,
+CPU threads and subject suggestions. These settings are remembered. Large v3 is
+an optional 3.1 GB download and can be slow on Intel; its actual inference still
+needs user qualification. Intel uses CPU. Apple Silicon offers Metal + CPU and
+still needs recipient testing; check the actual backend message.
+
+The default transcript destination is the archive's transcription folder. Choose
+another folder in Transcription Settings if desired. Transcribe N saves each TXT
+as it completes. Stop preserves completed files. Reopen the archive with the same
+transcript destination and continue to skip matching saved results. An interrupted
+recording is processed again. No permanent JSON inventory is created. Long audio
+is processed in bounded windows; check accuracy by listening.
 
 Optionally download the subject model to suggest filenames after transcription.
-Open Naming, select a recording, then keep, edit or choose a suggested filename.
+Open Naming and highlight a transcript to reveal its current audio filename and
+the Suggested Names dropdown. Use Suggest Names if necessary, then keep, edit
+or choose a suggestion.
 Review Rename lists the audio and linked TXT changes before you apply them.
 The audio player remains independent so you can listen while reading the text.
 TXT names follow Memora's yyyy-mm-dd - audio basename - model.txt convention.
 
-VMA checks dependencies inside this archive folder. Other indexes or combined
+VMA checks the archive folder and current external transcript destination. Other indexes or combined
 outputs may block renaming and need rebuilding in Memora. Dependencies elsewhere
 must be checked separately. Do naming work before importing this archive elsewhere.
 If a rename is interrupted, reopen the folder and use Review Pending Rename.
@@ -70,8 +79,8 @@ The optional Filename Lab remains available alongside this production workflow.
 
 OPTIONAL FILENAME LAB
 
-Select a source recording and open Filename Lab. Choose Base (about 148 MB) or
-Small (about 488 MB), language and CPU threads. Download the selected weights
+Select a source recording and open Filename Lab. Choose Base (about 148 MB),
+Small (about 488 MB) or Large v3 (about 3.1 GB), language and CPU threads. Download the selected weights
 once. Download Subject Model (about 1.12 GB) for local Qwen subject suggestions.
 No account or API key is needed. The ZIP does not contain model weights.
 
@@ -87,7 +96,7 @@ use the production Transcripts tab for automatic Memora-compatible archive TXT.
 You can retry subject identification from cached text without transcribing again.
 The lab and player use independent windows. Listen while reading or scrolling.
 
-Both Base and Small may stay downloaded, but only one Whisper model is resident.
+Downloaded models may stay on disk, but only one Whisper model is resident.
 The subject helper releases memory between passes. CPU works on Intel; Apple
 Silicon Metal still needs testing on the recipient's hardware. Check the actual
 backend message rather than assuming a requested option ran on the GPU.

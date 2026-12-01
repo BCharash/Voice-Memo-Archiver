@@ -39,16 +39,14 @@ and press **⌘R**. The native app is the only executable product.
 5. **Choose Destination…** to select a folder on local storage, an external drive
    or iCloud Drive. Audio is saved directly in this selected folder; existing
    filename conflicts are excluded and existing files are preserved.
-6. Click **Preview Selected**. Review candidates, warnings and exclusions, then
-   **Export Recordings**. Selected recordings from several years are saved together directly in the
-   destination, with no additional subfolders or JSON sidecar.
+6. Selected recordings appear immediately in the matching destination table. Source checks and filename collisions are checked automatically. Review row warnings, then click **Export N Recordings** beside the destination search field. Audio saves directly into the chosen folder with no JSON sidecar.
 7. Review verified/excluded/failed counts and **Show Destination in Finder**. Playback spot checks remain useful alongside byte verification.
 
 Exports run off the UI thread and report progress. **Stop Export** requests
 cancellation. Verified copies remain in the selected folder. The app shows the
 report in memory and writes no JSON file; keep interrupted destinations for
 inspection. Automatic resume/reconciliation is not implemented. Changing selection or destination
-invalidates preview. Source checks are repeated before writing and around copying.
+refreshes the automatic plan. Source checks are repeated before writing and around copying.
 The user confirmed the native interface looks good after loading the library;
 the direct-destination update still needs user acceptance.
 
@@ -843,3 +841,54 @@ rename collisions and interrupted recovery, changed-file refusal, and production
 naming-panel rendering. No personal recordings were used. Universal compilation
 checks both architectures; Apple Silicon runtime behavior and real archive/title
 quality still require user/recipient acceptance.
+
+
+## Aligned workspace and remembered settings — v0.10.0, build 19
+
+Archive / Transcripts / Naming now occupy the upper header beside the graphical
+title. Source and destination title bands, search/action bars and table columns
+share their geometry. The destination picker is in its title band; the selected
+folder path replaces the explanatory subtitle in a larger font. Each selection
+immediately populates the archive table. Export validation runs automatically
+with a short debounce, rejects stale plans after selection/name changes, and
+retains all existing source, collision and byte-verification checks. The separate
+Preview Selected button is gone. Exclusions and warnings remain visible on rows.
+
+Transcripts lists saved audio filenames with checkboxes, Select All and Deselect
+All. Highlighting controls playback/reading separately from the checked batch.
+**Transcription Settings** opens a popover. Model, language, CPU/Metal choice,
+thread count, subject suggestions and optional transcript destination persist in
+app preferences. The default destination is the audio archive's `transcription`
+folder; another existing folder can be selected. Progress and recording metadata
+remain in the individual TXT files, not a JSON catalogue. Reopening scans both
+the audio archive and the currently selected external TXT destination. Renaming
+updates matching transcripts in these locations and requires the selected external
+folder to authorize recovery; dependencies in other folders still need review.
+
+Naming shows recordings with saved transcripts in the same table format.
+Highlight a row to reveal the current filename and Suggested Names dropdown;
+missing suggestions are generated on highlight when the subject model is available. Suggest Names also allows an explicit retry. Existing playback
+and transcript reading remain available. Suggestions remain proposals for review.
+
+Whisper.cpp remains the native shared engine. Intel uses CPU; Apple Silicon can
+request Metal, with actual backend evidence reported. This update does not add
+Core ML/ANE, MLX, Parakeet, or NVIDIA integration, nor establish a fastest engine.
+Base, Small and **Large v3** are available. Large uses the official pinned file
+`ggml-large-v3.bin` at revision `5359861c739e955e79d9a303bcbc70fb988958b1`,
+3,095,033,483 bytes, SHA-256
+`64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2`.
+It is an optional 3.1 GB download and uses Memora's `large-v3` model label. Large
+requires substantially more resources; it is not automatically downloaded during
+builds/tests. Its actual inference and Apple Silicon runtime need recipient/user
+qualification. Base/Small inference remains covered by public fixture tests.
+
+
+Build 19 validation: all 81 regression tests passed with public Base/Small audio
+and fabricated subject fixtures. Seven focused final checks passed for layout,
+automatic planning, settings, alternate folders and Large rejecting Base weights.
+After the destination-specific resume check was added, all 18 affected core and
+settings checks passed, including native transcription and Memora TXT parsing.
+The native window fixture verifies matching source/destination table positions
+and uses no personal recordings. Large v3 weights were not downloaded for these
+tests; Large inference quality/performance and Apple Silicon runtime remain
+explicit user/recipient qualification work.

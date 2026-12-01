@@ -7,6 +7,7 @@ public struct RenameChange: Codable, Sendable {
   public let oldHash: String
   public let newHash: String
   public let stage: String
+  public var rootPath: String? = nil
 }
 public struct ArchiveRenamePlan: Codable, Sendable {
   public let audio: RenameChange
@@ -57,7 +58,9 @@ public struct ArchiveRenamePlan: Codable, Sendable {
     let linked = archive.documents.filter { $0.transcript.identity.id == identity.id }
     var staged: [Data] = []
     for (index, document) in linked.enumerated() {
-      let oldData = try SafeFiles.read(ScopedFile(path: document.path), roots: roots)
+      let documentRoot = document.root ?? archive.root
+      let documentRoots = [documentRoot]
+      let oldData = try SafeFiles.read(ScopedFile(path: document.path), roots: documentRoots)
       var transcript = try MemoraTranscript.parse(String(decoding: oldData, as: UTF8.self))
       guard transcript.audioHash.isEmpty || transcript.audioHash == hash else {
         throw ArchiveError("Linked transcript audio checksum differs; review before renaming.")
@@ -66,17 +69,25 @@ public struct ArchiveRenamePlan: Codable, Sendable {
       transcript.audioHash = hash
       let parent = (document.path as NSString).deletingLastPathComponent
       let target = MemoraTranscript.unique(
-        transcript.filename, folder: parent, roots: roots, reserved: reserved)
+        transcript.filename, folder: parent, roots: documentRoots, reserved: reserved)
       reserved.insert(target.path.lowercased())
       let output = try MemoraTranscript.renamedText(
         String(decoding: oldData, as: UTF8.self), audioName: proposed, transcriptPath: target.path,
         audioHash: hash)
-      let data = Data(output.utf8)
+      let relative = SavedArchive.relativePath(
+        from: documentRoot.appendingPathComponent(parent),
+        to: archive.root.appendingPathComponent(proposed))
+      let adjusted = output.replacingOccurrences(
+        of: "(?m)^Audio Relative Path: .*",
+        with: "Audio Relative Path: " + NSRegularExpression.escapedTemplate(for: relative),
+        options: .regularExpression)
+      let data = Data(adjusted.utf8)
       staged.append(data)
       changes.append(
         RenameChange(
           old: document.path, new: target.path, oldHash: SafeFiles.hash(oldData),
-          newHash: SafeFiles.hash(data), stage: "\(folder)/\(index).txt"))
+          newHash: SafeFiles.hash(data), stage: "\(folder)/\(index).txt",
+          rootPath: document.root?.path))
     }
     let plan = ArchiveRenamePlan(
       audio: RenameChange(old: item.name, new: proposed, oldHash: hash, newHash: hash, stage: ""),
@@ -110,7 +121,7 @@ public struct ArchiveRenamePlan: Codable, Sendable {
     else { throw ArchiveError("Invalid recovery plan.") }
     return plan
   }
-  public func apply(root: URL) throws {
+  public func apply(root: URL, authorizedTranscriptRoots: [URL] = []) throws {
     let roots = [root]
     // Check all files before starting; recovery can finish already-completed steps.
     func valid(_ path: String, _ hash: String) -> Bool {
@@ -121,21 +132,38 @@ public struct ArchiveRenamePlan: Codable, Sendable {
     guard oldExists != newExists, valid(oldExists ? audio.old : audio.new, audio.oldHash) else {
       throw ArchiveError("Audio rename conflict. Recovery files have been retained.")
     }
+    func documentRoots(_ change: RenameChange) throws -> [URL] {
+      guard let path = change.rootPath else { return roots }
+      guard
+        let authorized = authorizedTranscriptRoots.first(where: {
+          $0.resolvingSymlinksInPath().path == path
+        })
+      else {
+        throw ArchiveError(
+          "Choose the original transcript destination to authorize rename recovery: \(path)")
+      }
+      return [try SafeFiles.canonicalRoot(authorized)]
+    }
     for change in documents {
+      let targetRoots = try documentRoots(change)
+      func validDocument(_ path: String, _ hash: String) -> Bool {
+        (try? SafeFiles.digest(ScopedFile(path: path), roots: targetRoots)) == hash
+      }
       guard valid(change.stage, change.newHash) else {
         throw ArchiveError("Recovery transcript is missing or damaged.")
       }
-      if SafeFiles.exists(ScopedFile(path: change.old), roots: roots),
-        !valid(change.old, change.oldHash)
+      if SafeFiles.exists(ScopedFile(path: change.old), roots: targetRoots),
+        !validDocument(change.old, change.oldHash)
       {
         throw ArchiveError("A transcript changed since review; nothing further was renamed.")
       }
-      if SafeFiles.exists(ScopedFile(path: change.new), roots: roots),
-        !valid(change.new, change.newHash)
+      if SafeFiles.exists(ScopedFile(path: change.new), roots: targetRoots),
+        !validDocument(change.new, change.newHash)
       {
         throw ArchiveError("A transcript target already exists with different contents.")
       }
-      guard valid(change.old, change.oldHash) || valid(change.new, change.newHash) else {
+      guard validDocument(change.old, change.oldHash) || validDocument(change.new, change.newHash)
+      else {
         throw ArchiveError("A linked transcript is missing. Recovery has been retained.")
       }
     }
@@ -143,14 +171,15 @@ public struct ArchiveRenamePlan: Codable, Sendable {
       try SafeFiles.move(ScopedFile(path: audio.old), to: ScopedFile(path: audio.new), roots: roots)
     }
     for change in documents {
-      if !SafeFiles.exists(ScopedFile(path: change.new), roots: roots) {
+      let targetRoots = try documentRoots(change)
+      if !SafeFiles.exists(ScopedFile(path: change.new), roots: targetRoots) {
         try SafeFiles.writeNew(
           SafeFiles.read(ScopedFile(path: change.stage), roots: roots),
-          to: ScopedFile(path: change.new), roots: roots)
+          to: ScopedFile(path: change.new), roots: targetRoots)
       }
-      if SafeFiles.exists(ScopedFile(path: change.old), roots: roots) {
+      if SafeFiles.exists(ScopedFile(path: change.old), roots: targetRoots) {
         try SafeFiles.remove(
-          ScopedFile(path: change.old), expectedHash: change.oldHash, roots: roots)
+          ScopedFile(path: change.old), expectedHash: change.oldHash, roots: targetRoots)
       }
     }
     try discard(root: root)
