@@ -85,6 +85,11 @@ final class SubjectEngineTests: XCTestCase {
             XCTAssertTrue(expected.contains { title.lowercased().contains($0) }, title)
             XCTAssertTrue(text.lowercased().contains(suggestion.evidence.lowercased()), suggestion.evidence)
             XCTAssertGreaterThan(run.seconds, 0)
+            if category == "Interview" {
+                let all = try await engine.identify(sources: [.full: text], originalTitle: category, model: URL(fileURLWithPath: model), backend: .cpu, cpuThreads: ProcessInfo.processInfo.activeProcessorCount, cancellation: LabCancellation())
+                XCTAssertNotNil(all.suggestions.first?.filename)
+                print("Subject thread comparison: 4 threads \(run.seconds)s; all \(ProcessInfo.processInfo.activeProcessorCount) threads \(all.seconds)s; loading included")
+            }
             print("Local subject fixture: \(title); \(run.seconds)s; quote: \(suggestion.evidence)")
         }
         let cancelled = LabCancellation(); cancelled.cancel()

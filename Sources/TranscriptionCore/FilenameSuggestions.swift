@@ -10,7 +10,7 @@ public enum LabScope: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum SuggestionMethod: String, CaseIterable, Identifiable, Sendable {
-    case sentences = "Opening sentences", thirtySeconds = "Opening 30 seconds", full = "Full transcript"
+    case sentences = "First meaningful sentence", thirtySeconds = "Opening 30 seconds", full = "Full transcript"
     public var id: String { rawValue }
 }
 public struct FilenameSuggestion: Identifiable, Sendable {
@@ -31,6 +31,17 @@ public enum FilenameSuggestions {
         ("dispatch", "Dispatch"), ("report|reporting|reportage", "Report"),
         ("commentary", "Commentary"), ("journal|diary", "Journal")
     ]
+    public static func firstMeaningfulSentence(_ text: String) -> String {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        var first = ""
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            let sentence = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if contentWords(sentence).count >= 2 { first = sentence; return false }
+            return true
+        }
+        return first
+    }
     public static func make(text: String, originalTitle: String, scope: LabScope) -> [FilenameSuggestion] {
         let category = category(in: text) ?? category(in: originalTitle)
         let tokenizer = NLTokenizer(unit: .sentence)

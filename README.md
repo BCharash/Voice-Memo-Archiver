@@ -631,3 +631,78 @@ are currently conservatively rejected along with numeric date titles; manual
 archive names remain unrestricted by that model-output check. Subject usefulness
 on real recordings, native UI acceptance and Apple Silicon execution remain
 user/recipient checks.
+
+
+## Transcribe once, show three subject titles (0.7.0, Build 16)
+
+Startup and Refresh now show a prominent spinner with **Loading Audio Files…**
+while the Voice Memos inventory is read and local audio is checked. It disappears
+on success or failure; errors retain the existing permission guidance. It is an
+indeterminate indicator rather than an invented completion percentage.
+
+The Filename Lab's default workflow is now:
+
+1. Download Whisper and the subject model if they are not already cached.
+2. **Transcribe & Suggest All Three** performs one full-recording Whisper pass.
+3. Three inputs are derived from that same result: **First meaningful sentence**
+   (skipping date/category boilerplate), **Opening 30 seconds**, and **Full transcript**.
+4. Subject identification processes each input separately. All three cards remain
+   available together, including an explicit no-title/error message if one input
+   is insufficient or fails. One failed proposal no longer hides the others.
+5. **Generate All Three Titles** retries from cached text without another audio
+   transcription. **Transcribe Again** is the explicit way to rerun Whisper.
+6. **Save Transcript…** saves the full recognized text as a UTF-8 `.txt` file in
+   a location selected by the user. It adds no automatic sidecar and does not
+   assert Memora transcript-metadata compatibility. Save is available even if
+   subject-model generation fails. Original audio and Voice Memos are unchanged.
+
+Whisper token timestamps are enabled. Subword byte pieces are grouped into words,
+including split UTF-8 characters; a word crossing 30 seconds is excluded entirely.
+This avoids including an entire sentence-sized segment that extends past the
+boundary. Timing remains estimated, so this is not identical to recognizing a
+separate 30-second audio clip. If timing is missing/invalid, the short prefix ends
+conservatively rather than borrowing later text. For recordings under 30 seconds,
+the entire text is the 30-second input. All three subject calls still occur, but
+there is only one transcription. Long full-document subject reduction remains.
+
+The in-memory full transcript survives closing/reopening the lab for the same
+recording. Reuse checks UUID, source metadata, path, size, modification time and
+inode. Changing recordings, an audio change or quitting the app clears this
+single-recording cache. Cached subject retries recheck audio identity. Transcript
+text is not automatically saved to disk; choose Save Transcript to keep it.
+
+A **CPU worker threads** control applies to both Whisper and Qwen, bounded by the
+Mac's reported active logical processors. Four (or fewer when unavailable)
+remains the starting value. Users can test all threads; more threads do not
+necessarily mean faster inference. Transcription timing rows report the actual
+thread count, and subject timing reports the selected CPU count. Settings changes
+apply to the next inference; choose Transcribe Again to apply them to audio if a
+transcript is cached. Existing native Apple Silicon Metal selection and explicit
+Intel CPU fallback remain. No claim is made of full Neural Engine utilization or
+validated Apple Silicon acceleration. Models and dependencies are unchanged.
+
+GitHub commit summary:
+
+```text
+Transcribe once for three subject titles and show loading progress (build 16)
+
+- Show Loading Audio Files during startup and refresh
+- Derive first-sentence, timed 30-second and full-text inputs from one transcript
+- Reuse the current transcript and allow explicit plain-text saving
+- Keep independent title results visible and retain filename approval
+- Add CPU-thread control and boundary/cache regression coverage
+```
+
+
+Build 16 validation: all 57 tests passed on Intel with the explicit public model
+fixtures supplied. A 44-second public speech fixture produced a complete
+427-character transcript and a 291-character timed prefix from one Whisper call.
+Boundary tests exclude crossing subwords, preserve split UTF-8 bytes, retain
+recording categories after intro removal, and detect changed audio identities.
+Real Qwen grounding, multi-part reduction and cancellation regressions passed.
+One short timing comparison measured Whisper at 3.23 seconds with four threads
+and 2.99 seconds with eight; Qwen was 11.66 vs 11.78 seconds including loading.
+These single-run CPU measurements are not a general speed guarantee and justify
+keeping the default at four while exposing the control. Startup indicator,
+Save Transcript panel and native workflow still need user acceptance. Apple
+Silicon execution remains a recipient test.

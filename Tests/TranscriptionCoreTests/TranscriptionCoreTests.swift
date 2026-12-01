@@ -89,6 +89,32 @@ final class TranscriptionCoreTests: XCTestCase {
         DispatchQueue.global().sync { flag.cancel() }
         XCTAssertTrue(flag.isCancelled)
     }
+    func testOneLongTranscriptionProvidesTimedThirtySecondInput() async throws {
+        guard let model = ProcessInfo.processInfo.environment["VOICE_MEMO_TEST_MODEL"],
+              let audio = ProcessInfo.processInfo.environment["VOICE_MEMO_TEST_AUDIO"] else { throw XCTSkip("Requires public Whisper fixtures.") }
+        let samples = try await AudioDecoder.samples(from: URL(fileURLWithPath: audio), cancelled: { false })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count * 4))!
+            buffer.frameLength = buffer.frameCapacity
+            for i in 0..<Int(buffer.frameLength) { buffer.floatChannelData![0][i] = samples[i % samples.count] }
+            try file.write(from: buffer)
+        }
+        let engine = WhisperEngine()
+        let transcript = try await engine.transcribe(audio: url, model: URL(fileURLWithPath: model), cancellation: LabCancellation())
+        XCTAssertGreaterThan(transcript.audioSeconds, 30)
+        XCTAssertTrue(transcript.tokens.contains { $0.end > 30 })
+        let inputs = TranscriptInputs.sources(text: transcript.text, tokens: transcript.tokens, audioSeconds: transcript.audioSeconds)
+        XCTAssertEqual(inputs.count, 3)
+        XCTAssertEqual(inputs[.full], transcript.text)
+        XCTAssertGreaterThan(inputs[.thirtySeconds]!.count, 30)
+        XCTAssertLessThan(inputs[.thirtySeconds]!.count, transcript.text.count)
+        print("Single-transcription inputs: full \(transcript.text.count) chars; first 30 s \(inputs[.thirtySeconds]!.count) chars; audio \(transcript.audioSeconds)s")
+        await engine.unload()
+    }
     func testWhisperBasePublicFixtureAndResidentReuse() async throws {
         guard let modelPath = ProcessInfo.processInfo.environment["VOICE_MEMO_TEST_MODEL"],
               let audioPath = ProcessInfo.processInfo.environment["VOICE_MEMO_TEST_AUDIO"] else {
@@ -100,6 +126,13 @@ final class TranscriptionCoreTests: XCTestCase {
         XCTAssertTrue(first.text.lowercased().contains("country"), first.text)
         let second = try await engine.transcribe(audio: URL(fileURLWithPath: audioPath), model: URL(fileURLWithPath: modelPath), cancellation: LabCancellation())
         XCTAssertTrue(second.reusedModel)
+        XCTAssertFalse(first.tokens.isEmpty)
+        XCTAssertTrue(first.tokens.contains { $0.end > 0 })
+        let allThreads = try await engine.transcribe(audio: URL(fileURLWithPath: audioPath), model: URL(fileURLWithPath: modelPath), cpuThreads: ProcessInfo.processInfo.activeProcessorCount, cancellation: LabCancellation())
+        XCTAssertTrue(allThreads.reusedModel)
+        XCTAssertEqual(allThreads.cpuThreads, ProcessInfo.processInfo.activeProcessorCount)
+        XCTAssertTrue(allThreads.text.lowercased().contains("country"))
+        print("Whisper thread comparison: 4 threads \(second.transcriptionSeconds)s; all \(allThreads.cpuThreads) threads \(allThreads.transcriptionSeconds)s")
         XCTAssertTrue(second.text.lowercased().contains("country"), second.text)
         XCTAssertEqual(first.requestedBackend, .cpu)
         XCTAssertEqual(first.backendStatus, "CPU")

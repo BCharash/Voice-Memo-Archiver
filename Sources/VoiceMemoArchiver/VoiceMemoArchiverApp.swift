@@ -32,6 +32,7 @@ final class ArchiveModel: ObservableObject {
     @Published var parent: URL?
     @Published var plan: AllYearsArchivePreview?
     @Published var busy = false
+    @Published var loadingAudio = false
     @Published var message = "Preparing your library…"
     @Published var error: String?
     @Published var progress = 0.0
@@ -109,8 +110,8 @@ final class ArchiveModel: ObservableObject {
         guard !busy else { return }
         let previous = entries
         let selection = checked
-        busy = true; invalidate()
-        message = "Reading library and checking local audio…"
+        busy = true; loadingAudio = true; invalidate()
+        message = "Loading Audio Files…"
         let reader = reader
         Task {
             do {
@@ -122,7 +123,7 @@ final class ArchiveModel: ObservableObject {
                 entries = value.0; folders = value.1
                 message = "\(entries.filter { $0.recording.status == .active }.count) active recordings · library loaded"
             } catch { self.error = error.localizedDescription; message = "Library could not be loaded." }
-            busy = false
+            loadingAudio = false; busy = false
         }
     }
     func preview() {
@@ -188,6 +189,16 @@ struct ArchiveWindow: View {
                     destinationPanel.frame(minWidth: 310, idealWidth: 355, maxWidth: 410)
                 }
                 footer
+            }
+        }
+        .overlay {
+            if model.loadingAudio {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large)
+                    Text("Loading Audio Files…").font(.title3.bold())
+                    Text("Reading your Voice Memos library and checking local audio.").font(.callout).foregroundStyle(.secondary)
+                }.padding(30).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .accessibilityElement(children: .combine)
             }
         }
         .tint(accent)

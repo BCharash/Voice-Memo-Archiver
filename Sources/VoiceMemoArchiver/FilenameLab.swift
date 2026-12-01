@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import InventoryCore
 import TranscriptionCore
 
@@ -18,6 +20,7 @@ final class FilenameLabModel: ObservableObject {
     @Published var problem: String?
     @Published var language = "en"
     @Published var backend: LabBackend = .cpu
+    @Published var cpuThreads = min(4, ProcessInfo.processInfo.activeProcessorCount)
     @Published var comparisons: [LabTranscript] = []
     @Published var resident = false
     @Published var suggestions: [FilenameSuggestion] = []
@@ -36,6 +39,15 @@ final class FilenameLabModel: ObservableObject {
         }
         if let seconds = entry.audioDuration, seconds > AudioDecoder.maximumSeconds {
             throw LabError("Choose a recording of 30 minutes or less for this first lab checkpoint.")
+        }
+        if let previous = recording, previous.id == entry.recording.id, previous.id != nil,
+           previous.relativePath == entry.recording.relativePath, previous.title == entry.recording.title,
+           previous.expectedDuration == entry.recording.expectedDuration, previous.localDuration == entry.recording.localDuration,
+           let cached = transcript,
+           let current = try? AudioSourceIdentity.capture(reader.playbackURL(for: entry.recording)), current == cached.sourceIdentity {
+            self.reader = reader; recording = entry.recording; self.currentFilename = currentFilename
+            phase = "Using the cached full transcript. Generate all three titles without transcribing again."
+            return
         }
         self.reader = reader; recording = entry.recording
         self.currentFilename = currentFilename
@@ -93,7 +105,7 @@ final class FilenameLabModel: ObservableObject {
         let flag = LabCancellation(); cancellation = flag
         let sources = subjectSources, id = operation
         task = Task {
-            do { try await generateSubjects(sources, cancellation: flag, id: id) }
+            do { try validateCachedAudio(); try await generateSubjects(sources, cancellation: flag, id: id) }
             catch { handle(error) }
             operation = UUID(); busy = false; fraction = nil; cancellation = nil; task = nil
         }
@@ -101,7 +113,7 @@ final class FilenameLabModel: ObservableObject {
     private func generateSubjects(_ sources: [SuggestionMethod: String], cancellation: LabCancellation, id: UUID) async throws {
         let model = await ModelStore.subject.modelURL
         let result = try await SubjectEngine.shared.identify(sources: sources, originalTitle: recording?.title ?? "", model: model,
-            backend: backend, cancellation: cancellation) { message in
+            backend: backend, cpuThreads: cpuThreads, cancellation: cancellation) { message in
                 Task { @MainActor in
                     guard self.operation == id else { return }
                     self.phase = message; self.fraction = nil
@@ -116,21 +128,41 @@ final class FilenameLabModel: ObservableObject {
         subjectRun = result
         phase = "Subject titles ready. Review the supporting quotes before using a name."
     }
-    func analyze(scope: LabScope) {
+    private func validateCachedAudio() throws {
+        guard let recording, let cached = transcript,
+              try AudioSourceIdentity.capture(reader.playbackURL(for: recording)) == cached.sourceIdentity else {
+            transcript = nil; subjectSources = [:]; suggestions = []; suggestionDrafts = [:]; subjectRun = nil
+            throw LabError("The source audio changed or the cache is unavailable. Transcribe Again before generating titles.")
+        }
+    }
+    func saveTranscript() {
+        guard !busy, let transcript, let recording else { return }
+        let panel = NSSavePanel()
+        panel.title = "Save full transcript"
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = ((try? ArchiveNaming.filename(for: recording, override: currentFilename)) ?? "Transcript.m4a").replacingOccurrences(of: #"\.m4a$"#, with: ".txt", options: .regularExpression)
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try (transcript.text + "\n").write(to: url, atomically: true, encoding: .utf8); appliedMessage = "Full transcript saved." }
+            catch { problem = error.localizedDescription }
+        }
+    }
+    func analyze() {
         guard !busy, available, let recording else { return }
         begin("Preparing analysis…", download: false)
         transcript = nil
+        subjectSources = [:]; suggestions = []; suggestionDrafts = [:]; subjectRun = nil
         appliedMessage = nil
         let id = operation
         let language = language
         let backend = backend
+        let threads = cpuThreads
         let flag = LabCancellation(); cancellation = flag
         task = Task {
             do {
                 let audio = try reader.playbackURL(for: recording)
                 let model = await ModelStore.shared.modelURL
                 let result = try await withTaskCancellationHandler(operation: {
-                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, scope: scope, cancellation: flag) { progress in
+                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, scope: .full, cpuThreads: threads, cancellation: flag) { progress in
                         Task { @MainActor in
                             guard self.operation == id else { return }
                             switch progress {
@@ -148,15 +180,11 @@ final class FilenameLabModel: ObservableObject {
                 transcript = result; resident = true
                 comparisons.append(result)
                 if comparisons.count > 6 { comparisons.removeFirst() }
-                let sources: [SuggestionMethod: String] = scope == .opening
-                    ? [.sentences: SubjectPrompt.openingSentences(result.text), .thirtySeconds: result.text]
-                    : [.full: result.text]
-                subjectSources.merge(sources) { _, latest in latest }
-                // Clear stale proposals for exactly the inputs just retranscribed.
-                suggestions.removeAll { sources[$0.method] != nil }
-                for method in sources.keys { suggestionDrafts.removeValue(forKey: method) }
+                let sources = TranscriptInputs.sources(text: result.text, tokens: result.tokens, audioSeconds: result.audioSeconds)
+                subjectSources = sources
+                suggestions = []; suggestionDrafts = [:]; subjectRun = nil
                 if subjectAvailable { try await generateSubjects(sources, cancellation: flag, id: subjectOperation) }
-                else { phase = "Transcript ready. Download the subject model, then choose Identify Subjects; no need to transcribe again." }
+                else { phase = "Transcript ready. Download the subject model, then choose Generate All Three Titles; no need to transcribe again." }
             } catch { handle(error) }
             operation = UUID()
             resident = await WhisperEngine.shared.isResident
@@ -201,7 +229,7 @@ struct FilenameLabPanel: View {
                 Text("Three-way filename lab").font(.caption).foregroundStyle(.secondary)
                 Button("Done") { dismiss() }.disabled(lab.busy)
             }
-            Text("Identify the central subject from opening sentences, the first 30 seconds, or the full transcript. Whisper transcribes; a separate local language model proposes subject titles for your review.")
+            Text("Transcribe once. Compare three subject titles: first meaningful sentence, first 30 seconds, and the full transcript. A local language model proposes names; you choose what to use.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -239,13 +267,20 @@ struct FilenameLabPanel: View {
                 Spacer()
                 if lab.busy { Button("Cancel") { lab.cancel() } }
                 else {
-                    Button("Analyze First 30 s") { lab.analyze(scope: .opening) }.disabled(!lab.available)
-                    Button("Analyze Full Recording") { lab.analyze(scope: .full) }.buttonStyle(.borderedProminent).disabled(!lab.available)
+                    Button(lab.transcript == nil ? "Transcribe & Suggest All Three" : "Generate All Three Titles") {
+                        if lab.transcript == nil { lab.analyze() } else { lab.identifyCachedSubjects() }
+                    }.buttonStyle(.borderedProminent).disabled(lab.transcript == nil ? !lab.available : !lab.subjectAvailable)
+                    if lab.transcript != nil {
+                        Button("Transcribe Again") { lab.analyze() }.disabled(!lab.available)
+                    }
                 }
             }
             Picker("Processing", selection: $lab.backend) {
                 ForEach(LabBackend.allCases) { backend in Text(backend.rawValue).tag(backend) }
             }.pickerStyle(.segmented).disabled(lab.busy)
+            Stepper("CPU worker threads: \(lab.cpuThreads) / \(ProcessInfo.processInfo.activeProcessorCount)", value: $lab.cpuThreads, in: 1...max(1, ProcessInfo.processInfo.activeProcessorCount))
+                .disabled(lab.busy)
+                .help("Applies to both models. More threads are not always faster; compare the timings. Cached transcription is reused unless you choose Transcribe Again.")
             Text("Switching CPU/Metal reloads the model. Run each twice to compare resident transcription times. Metal may fall back to CPU.")
                 .font(.caption).foregroundStyle(.secondary)
             if !LabBackend.supportsMetal {
@@ -269,7 +304,7 @@ struct FilenameLabPanel: View {
                     }.fontWeight(.semibold)
                     ForEach(Array(lab.comparisons.enumerated()), id: \.offset) { _, run in
                         GridRow {
-                            Text("\(run.scope == .opening ? "30 s" : "Full") · \(run.requestedBackend.rawValue) · \(run.detectedLanguage) · \(run.reusedModel ? "resident" : "loaded")")
+                            Text("Full · \(run.requestedBackend.rawValue) · \(run.cpuThreads) threads · \(run.reusedModel ? "resident" : "loaded")")
                             Text(seconds(run.preparationSeconds)); Text(seconds(run.modelLoadSeconds))
                             Text(seconds(run.transcriptionSeconds)); Text(seconds(run.elapsedSeconds))
                         }
@@ -278,6 +313,9 @@ struct FilenameLabPanel: View {
             }
             suggestionCards
             if let transcript = lab.transcript {
+                Button("Save Transcript…") { lab.saveTranscript() }.disabled(lab.busy)
+                Text("Cached full transcript · all three title inputs share this transcription. Changing processing settings takes effect for audio only when you choose Transcribe Again.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(transcript.backendStatus).font(.caption.bold())
                 Text(String(format: "Audio %.1f s · Analysis %.1f s · Language %@ · %@", transcript.audioSeconds, transcript.elapsedSeconds,
                             transcript.detectedLanguage, transcript.reusedModel ? "Reused resident model" : "Model loaded this run"))
@@ -313,10 +351,9 @@ struct FilenameLabPanel: View {
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(lab.subjectAvailable ? "Download Subject Model Again" : "Download Subject Model") { lab.downloadSubject() }.disabled(lab.busy)
-                Button("Identify Subjects from Cached Text") { lab.identifyCachedSubjects() }
-                    .disabled(lab.busy || !lab.subjectAvailable || lab.subjectSources.isEmpty)
+
             }
-            Text("Once downloaded, audio analysis also identifies the subject. Cached text lets you retry without transcribing again. Long transcripts are processed in parts and combined; no filename is applied automatically.")
+            Text("Once downloaded, a single full transcription supplies all three subject titles. Generate All Three Titles retries from cached text. Long transcripts are processed in parts and combined; no filename is applied automatically.")
                 .font(.caption).foregroundStyle(.secondary)
             if let run = lab.subjectRun {
                 Text(String(format: "Subject analysis: %.1f s · %d passes · %@ · includes model loading", run.seconds, run.passes, run.backend))
@@ -327,7 +364,7 @@ struct FilenameLabPanel: View {
     private var suggestionCards: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Current archive filename: \(lab.currentFilename)").font(.callout).textSelection(.enabled)
-            Text("Opening sentences uses the first two meaningful sentences within the 30-second clip. Subject titles name the topic or distinctive scene, not a retelling or dream interpretation. Recognized categories such as Dream and Interview are retained. Review for invented details; supporting quotes do not guarantee a correct title.")
+            Text("The first meaningful sentence skips introductory date/category boilerplate. The 30-second input uses estimated word timing from the same full transcript and excludes words crossing the boundary. Subject titles name the topic or distinctive scene, not a retelling or dream interpretation. Recognized categories such as Dream and Interview are retained. Review for invented details; supporting quotes do not guarantee a correct title.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(SuggestionMethod.allCases) { method in
                 VStack(alignment: .leading, spacing: 6) {
@@ -353,7 +390,7 @@ struct FilenameLabPanel: View {
                             DisclosureGroup("Supporting quote from transcript") { Text(suggestion.evidence).font(.caption).textSelection(.enabled) }
                         } else { Text(suggestion.evidence).font(.caption).foregroundStyle(.secondary) }
                     } else {
-                        Text(method == .full ? "Analyze Full Recording, then identify its subject." : "Analyze First 30 s, then identify its subjects.")
+                        Text("Transcribe & Suggest All Three fills this title. If a transcript is already cached, download the subject model and choose Generate All Three Titles.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(12).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))

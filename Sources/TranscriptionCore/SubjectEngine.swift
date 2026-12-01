@@ -25,6 +25,7 @@ public enum SubjectPrompt {
         let label = notes ? "These are subject notes covering successive parts of one recording. Identify the main subject across ALL notes. Copy a supporting quote from a note, not from its title." : "Identify the subject of this transcript."
         return "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(label)\nBEGIN DATA\n\(data)\nEND DATA<|im_end|>\n<|im_start|>assistant\n"
     }
+    public static func firstMeaningfulSentence(_ text: String) -> String { FilenameSuggestions.firstMeaningfulSentence(text) }
     public static func openingSentences(_ text: String) -> String {
         // Reuse only the existing introductory/date filtering, never its title.
         FilenameSuggestions.make(text: text, originalTitle: "", scope: .opening)
@@ -62,11 +63,11 @@ public enum SubjectPrompt {
         }
         return answer
     }
-    public static func suggestion(_ answer: SubjectAnswer, method: SuggestionMethod, source: String, originalTitle: String) -> FilenameSuggestion {
+    public static func suggestion(_ answer: SubjectAnswer, method: SuggestionMethod, source: String, originalTitle: String, categoryHint: String? = nil) -> FilenameSuggestion {
         guard !answer.uncertain else {
             return FilenameSuggestion(method: method, filename: nil, evidence: "The language model could not identify a clear subject. Keep or edit the current filename.")
         }
-        let category = FilenameSuggestions.category(in: source) ?? FilenameSuggestions.category(in: originalTitle)
+        let category = categoryHint ?? FilenameSuggestions.category(in: source) ?? FilenameSuggestions.category(in: originalTitle)
         var subject = answer.subject.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”")))
         if let category, subject.lowercased().hasPrefix(category.lowercased() + " — ") { subject = String(subject.dropFirst(category.count + 3)) }
         if let category, subject.lowercased().hasPrefix(category.lowercased() + ": ") { subject = String(subject.dropFirst(category.count + 2)) }
@@ -93,7 +94,7 @@ public actor SubjectEngine {
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/SubjectRuntime/llama-completion")
     }
     public func identify(sources: [SuggestionMethod: String], originalTitle: String, model: URL,
-                         backend: LabBackend, cancellation: LabCancellation,
+                         backend: LabBackend, cpuThreads: Int = 4, cancellation: LabCancellation,
                          progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> SubjectRun {
         guard !busy else { throw LabError("Subject identification is already running.") }
         busy = true; defer { busy = false }
@@ -103,55 +104,60 @@ public actor SubjectEngine {
         progress("Checking the subject model…")
         try ModelIntegrity.verify(model, bytes: SubjectModel.specification.bytes, sha256: SubjectModel.specification.sha256, cancelled: { cancellation.isCancelled })
         var suggestions: [FilenameSuggestion] = [], passes = 0
+        let categoryHint = FilenameSuggestions.category(in: sources[.full] ?? sources[.thirtySeconds] ?? "")
         for method in SuggestionMethod.allCases {
             guard let source = sources[method] else { continue }
             if cancellation.isCancelled { throw CancellationError() }
             guard source.trimmingCharacters(in: .whitespacesAndNewlines).count >= 15 else {
                 suggestions.append(FilenameSuggestion(method: method, filename: nil, evidence: "Not enough transcript to identify a subject.")); continue
             }
-            var pieces = SubjectPrompt.chunks(source), answers: [SubjectAnswer] = []
-            var notes = false
-            // Hierarchical subject notes cover long input without quietly
-            // truncating it. Supporting quotes must always exist in the original.
-            for round in 0..<8 {
-                answers = []
-                for (index, piece) in pieces.enumerated() {
-                    if cancellation.isCancelled { throw CancellationError() }
-                    progress("\(method.rawValue): identifying subject \(index + 1)/\(pieces.count)\(notes ? " (combining notes)" : "")…")
-                    let output = try await SubjectProcess.run(runtime: runtime, model: model, prompt: SubjectPrompt.build(text: piece, notes: notes), backend: backend, cancellation: cancellation)
-                    passes += 1
-                    let answer = try SubjectPrompt.decode(output, source: source)
-                    answers.append(answer)
+            do {
+                var pieces = SubjectPrompt.chunks(source), answers: [SubjectAnswer] = []
+                var notes = false
+                // Hierarchical subject notes cover long input without quietly
+                // truncating it. Supporting quotes must always exist in the original.
+                for round in 0..<8 {
+                    answers = []
+                    for (index, piece) in pieces.enumerated() {
+                        if cancellation.isCancelled { throw CancellationError() }
+                        progress("\(method.rawValue): identifying subject \(index + 1)/\(pieces.count)\(notes ? " (combining notes)" : "")…")
+                        let output = try await SubjectProcess.run(runtime: runtime, model: model, prompt: SubjectPrompt.build(text: piece, notes: notes), backend: backend, cpuThreads: cpuThreads, cancellation: cancellation)
+                        passes += 1
+                        let answer = try SubjectPrompt.decode(output, source: source)
+                        answers.append(answer)
+                    }
+                    if pieces.count == 1 { break }
+                    let clear = answers.filter { !$0.uncertain }
+                    if clear.isEmpty { answers = [SubjectAnswer(subject: "", quote: "", uncertain: true)]; break }
+                    let combined = clear.map { "Subject: \($0.subject)\nSupporting quote: \($0.quote)" }.joined(separator: "\n\n")
+                    pieces = SubjectPrompt.chunks(combined)
+                    notes = true
+                    if round == 7 { throw LabError("The transcript needs more subject reduction passes than this lab supports. No filename was changed.") }
                 }
-                if pieces.count == 1 { break }
-                let clear = answers.filter { !$0.uncertain }
-                if clear.isEmpty { answers = [SubjectAnswer(subject: "", quote: "", uncertain: true)]; break }
-                let combined = clear.map { "Subject: \($0.subject)\nSupporting quote: \($0.quote)" }.joined(separator: "\n\n")
-                pieces = SubjectPrompt.chunks(combined)
-                notes = true
-                if round == 7 { throw LabError("The transcript needs more subject reduction passes than this lab supports. No filename was changed.") }
-            }
-            if let answer = answers.first { suggestions.append(SubjectPrompt.suggestion(answer, method: method, source: source, originalTitle: originalTitle)) }
+                if let answer = answers.first { suggestions.append(SubjectPrompt.suggestion(answer, method: method, source: source, originalTitle: originalTitle, categoryHint: categoryHint)) }
+            } catch is CancellationError { throw CancellationError() }
+            catch { suggestions.append(FilenameSuggestion(method: method, filename: nil, evidence: error.localizedDescription)) }
+
         }
         if cancellation.isCancelled { throw CancellationError() }
         let selected = backend == .metal && LabBackend.supportsMetal ? "Metal requested (Apple Silicon)" : "CPU"
-        return SubjectRun(suggestions: suggestions, seconds: ProcessInfo.processInfo.systemUptime - started, passes: passes, backend: selected)
+        return SubjectRun(suggestions: suggestions, seconds: ProcessInfo.processInfo.systemUptime - started, passes: passes, backend: selected + " · \(max(1, min(cpuThreads, ProcessInfo.processInfo.activeProcessorCount))) threads")
     }
 }
 
 private enum SubjectProcess {
-    static func run(runtime: URL, model: URL, prompt: String, backend: LabBackend, cancellation: LabCancellation) async throws -> String {
+    static func run(runtime: URL, model: URL, prompt: String, backend: LabBackend, cpuThreads: Int, cancellation: LabCancellation) async throws -> String {
         try await Task.detached(priority: .userInitiated) {
-            try blocking(runtime: runtime, model: model, prompt: prompt, backend: backend, cancellation: cancellation)
+            try blocking(runtime: runtime, model: model, prompt: prompt, backend: backend, cpuThreads: cpuThreads, cancellation: cancellation)
         }.value
     }
-    private static func blocking(runtime: URL, model: URL, prompt: String, backend: LabBackend, cancellation: LabCancellation) throws -> String {
+    private static func blocking(runtime: URL, model: URL, prompt: String, backend: LabBackend, cpuThreads: Int, cancellation: LabCancellation) throws -> String {
         if cancellation.isCancelled { throw CancellationError() }
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = runtime
         process.currentDirectoryURL = runtime.deletingLastPathComponent()
         process.environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
-        process.arguments = ["-m", model.path, "-f", "/dev/stdin", "--no-conversation", "--no-display-prompt", "--simple-io", "--offline", "--no-warmup", "--no-context-shift", "--no-escape", "-ngl", backend == .metal && LabBackend.supportsMetal ? "99" : "0", "-t", "4", "-c", "8192", "-n", "192", "--temp", "0", "--seed", "1", "--json-schema", SubjectPrompt.schema]
+        process.arguments = ["-m", model.path, "-f", "/dev/stdin", "--no-conversation", "--no-display-prompt", "--simple-io", "--offline", "--no-warmup", "--no-context-shift", "--no-escape", "-ngl", backend == .metal && LabBackend.supportsMetal ? "99" : "0", "-t", String(max(1, min(cpuThreads, ProcessInfo.processInfo.activeProcessorCount))), "-c", "8192", "-n", "192", "--temp", "0", "--seed", "1", "--json-schema", SubjectPrompt.schema]
         process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
         try SubjectProcesses.shared.launch(process)
         defer { SubjectProcesses.shared.remove(process) }

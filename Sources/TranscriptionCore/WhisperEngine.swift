@@ -53,6 +53,9 @@ private final class BackendEvidence: @unchecked Sendable {
 
 public struct LabTranscript: Sendable {
     public let scope: LabScope
+    public let sourceIdentity: AudioSourceIdentity
+    public let tokens: [TimedToken]
+    public let cpuThreads: Int
     public let segments: [TranscriptSegment]
     public let detectedLanguage: String
     public let audioSeconds: Double
@@ -90,18 +93,19 @@ public actor WhisperEngine {
         if let context { whisper_free(context) }
         context = nil; loadedURL = nil; loadedBackend = nil
     }
-    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cancellation: LabCancellation,
+    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cpuThreads: Int = 4, cancellation: LabCancellation,
                            progress: @escaping @Sendable (LabProgress) -> Void = { _ in }) async throws -> LabTranscript {
         guard !processing else { throw LabError("The lab already has an active analysis.") }
         processing = true
         defer { processing = false }
         guard language == "en" || language == "auto" || language == "pt" else { throw LabError("Unsupported language selection.") }
         if cancellation.isCancelled { throw CancellationError() }
-        let sourceBefore = try FileManager.default.attributesOfItem(atPath: audio.path)
+        let sourceBefore = try AudioSourceIdentity.capture(audio)
         let start = ProcessInfo.processInfo.systemUptime
         let decoded = try await AudioDecoder.samples(from: audio, limitSeconds: scope == .opening ? 30 : nil, cancelled: { cancellation.isCancelled }) { progress(.decoding($0)) }
         if cancellation.isCancelled { throw CancellationError() }
-        let samples = Array(decoded.prefix(scope.sampleCount(available: decoded.count, rate: AudioDecoder.sampleRate)))
+        let sampleCount = scope.sampleCount(available: decoded.count, rate: AudioDecoder.sampleRate)
+        let samples = sampleCount == decoded.count ? decoded : Array(decoded.prefix(sampleCount))
         let prepared = ProcessInfo.processInfo.systemUptime
         let reused = context != nil && loadedURL == model && loadedBackend == backend
         let loadingStart = ProcessInfo.processInfo.systemUptime
@@ -131,7 +135,8 @@ public actor WhisperEngine {
         let callbacks = JobCallbacks(cancellation, progress)
         let pointer = Unmanaged.passUnretained(callbacks).toOpaque()
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
-        params.n_threads = Int32(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount)))
+        params.n_threads = Int32(max(1, min(cpuThreads, ProcessInfo.processInfo.activeProcessorCount)))
+        params.token_timestamps = true
         params.no_context = true
         params.translate = false
         params.print_progress = false; params.print_realtime = false
@@ -162,15 +167,19 @@ public actor WhisperEngine {
         let inferenceEnd = ProcessInfo.processInfo.systemUptime
         if cancellation.isCancelled { unload(); throw CancellationError() }
         guard result == 0 else { unload(); throw LabError("Whisper could not finish this recording (code \(result)).") }
-        let sourceAfter = try FileManager.default.attributesOfItem(atPath: audio.path)
-        guard sourceBefore[.size] as? NSNumber == sourceAfter[.size] as? NSNumber,
-              sourceBefore[.modificationDate] as? Date == sourceAfter[.modificationDate] as? Date,
-              sourceBefore[.systemFileNumber] as? NSNumber == sourceAfter[.systemFileNumber] as? NSNumber else {
+        let sourceAfter = try AudioSourceIdentity.capture(audio)
+        guard sourceBefore == sourceAfter else {
             throw LabError("The source audio changed during analysis. Refresh and analyze again.")
         }
         let count = whisper_full_n_segments(context)
         var segments: [TranscriptSegment] = []
+        var tokens: [TimedToken] = []
         for index in 0..<count {
+            for tokenIndex in 0..<whisper_full_n_tokens(context, index) {
+                let data = whisper_full_get_token_data(context, index, tokenIndex)
+                guard data.id < whisper_token_eot(context), let raw = whisper_full_get_token_text(context, index, tokenIndex) else { continue }
+                tokens.append(TimedToken(bytes: Data(bytes: raw, count: strlen(raw)), start: Double(data.t0) / 100, end: Double(data.t1) / 100))
+            }
             let text = String(cString: whisper_full_get_segment_text(context, index)).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             segments.append(TranscriptSegment(id: Int(index), start: Double(whisper_full_get_segment_t0(context, index)) / 100,
@@ -178,7 +187,7 @@ public actor WhisperEngine {
         }
         let languageID = whisper_full_lang_id(context)
         let detected = whisper_lang_str(languageID).map { String(cString: $0) } ?? "unknown"
-        return LabTranscript(scope: scope, segments: segments, detectedLanguage: detected,
+        return LabTranscript(scope: scope, sourceIdentity: sourceBefore, tokens: tokens, cpuThreads: Int(params.n_threads), segments: segments, detectedLanguage: detected,
             audioSeconds: Double(samples.count) / AudioDecoder.sampleRate,
             elapsedSeconds: ProcessInfo.processInfo.systemUptime - start, reusedModel: reused,
             requestedBackend: backend, backendStatus: backendStatus,

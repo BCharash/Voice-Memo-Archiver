@@ -108,3 +108,23 @@ process exits and releases memory; the download stays on disk. Long transcripts
 are processed in parts and combined, which can take longer and lose nuance.
 Cancel stops analysis. CPU works on Intel; Apple Silicon Metal is an experimental
 option requiring recipient testing. Python/Xcode are not needed to run the ZIP.
+
+
+ONE TRANSCRIPTION, THREE TITLES (BUILD 16)
+
+Startup and Refresh show Loading Audio Files with a spinner. In Filename Lab,
+Transcribe & Suggest All Three now transcribes the full recording once, then
+shows separate subject titles from the first meaningful sentence, the first
+30 seconds, and all text. Word timing is estimated; words crossing the 30-second
+boundary are excluded. This replaces the earlier two audio-analysis buttons.
+
+Generate All Three Titles retries from cached text without transcribing again.
+Transcribe Again explicitly reruns audio recognition. The current cache survives
+reopening the lab for unchanged audio; choosing another recording or quitting
+clears it. Save Transcript lets you keep the full text in a chosen .txt file.
+No transcript is saved automatically, and Voice Memos is never renamed or edited.
+
+CPU worker threads can be adjusted for both models. More threads are not always
+faster; compare the displayed timings. To apply new settings to cached audio,
+choose Transcribe Again. Intel still uses CPU; Apple Silicon Metal behavior needs
+recipient testing. Both model downloads from earlier builds are reused.
