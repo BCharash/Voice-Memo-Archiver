@@ -534,3 +534,100 @@ a 31-second WAV without changing its bytes. Public 11-second Whisper inference
 passed for full and opening scopes with resident model reuse. No personal audio
 was used. Filename usefulness and the native three-card interaction still need
 user acceptance; these checks do not establish semantic title quality.
+
+
+## Local subject identification (0.6.0, Build 15)
+
+The filename lab now uses a separate **Qwen2.5 1.5B Instruct Q4_K_M** language
+model to identify what a recording is about. It replaces the prior extractive
+word-selection proposals in the UI. Whisper still transcribes speech; the new
+model identifies a recognizable subject or concrete dream scene, with an exact
+supporting quote. Prompts ask for noun-phrase titles rather than a retelling and
+forbid invented details and psychological dream interpretations. These are
+experimental proposals requiring review, not guaranteed factual descriptions.
+
+1. Update the app, select a recording and open **Filename Lab…**.
+2. **Download Subject Model** once: about **1.12 GB**, separate from Whisper's
+   148 MB. No login, API key, Python installation or paid service is needed to
+   run the packaged app. Checksum verification occurs before saving/loading.
+3. **Analyze First 30 s** transcribes only that clip and identifies subjects
+   separately from its first two meaningful sentences and from the whole clip.
+4. **Analyze Full Recording** fills the full-transcript subject proposal while
+   retaining the two short proposals. The existing 30-minute audio limit applies.
+5. **Identify Subjects from Cached Text** retries all available inputs without
+   repeating Whisper. If you transcribed before downloading Qwen, use this button
+   afterward. Cached text lasts for the current selected recording/session; it
+   is not an import of saved Memora transcripts and is not persisted to disk.
+6. Review the **Supporting quote from transcript**, edit a proposal, then
+   **Use Filename**. Existing title sanitization, collision preview and no-overwrite
+   export checks remain. No automatic rename/export or Voice Memos edits occur.
+
+Recognized introductory categories such as Dream and Interview are supplied by
+the app using transcript/source-title hints. The model is asked to omit dates and
+category prefixes; numeric date/path-like outputs are rejected. Generated titles
+are bounded and an answer without a grounded quote is rejected. Unclear subjects
+produce no proposed filename. Quote matching checks grounding only; it cannot
+prove that the subject interpretation is correct or eliminate hallucinations.
+Long transcripts are covered in bounded parts, then their subject notes are
+combined hierarchically rather than silently truncating the document. This may
+lose nuance or cross-part relationships, so compare against the original audio.
+
+The app caches both model files under
+`~/Library/Application Support/VoiceMemoArchiver/FilenameLab/Models`. Only public
+model downloads use the internet. Audio, transcript text and proposals are not
+uploaded. Subject inference uses a separate, bundled llama.cpp b8180 helper to
+avoid symbol conflicts with Whisper's ggml library. Prompts travel through stdin,
+not shell arguments or prompt files; helper diagnostics are discarded and the
+helper is run with offline mode. There is no local HTTP server or exposed port.
+
+This first subject implementation loads its model for each pass and exits,
+releasing working memory; it does not keep a resident language-model context.
+The OS may cache model pages between passes. Subject timing includes checksum,
+loading and inference and is shown separately from transcription. Cancel stops
+current work; normal app termination kills its launched helpers. Each pass has
+an execution timeout and bounded output. The downloaded model remains on disk.
+CPU is supported on Intel and Apple Silicon. Selecting Metal requests GPU layers
+only on native Apple Silicon; Apple Silicon runtime/performance acceptance remains
+pending. The Whisper Intel Metal fallback is unchanged. No acceleration claims
+are inferred from cross-compilation alone.
+
+Packaging runs `python3 scripts/prepare-subject-runtime.py` to fetch the two
+checksum-pinned official runtime archives, construct universal helpers/libraries,
+and embed them in `Contents/Helpers/SubjectRuntime`. All executable code is signed
+with the app's selected certificate before the final deep verification. The ZIP
+contains the runtime and licenses, not model weights or personal data. For an
+Xcode/SwiftPM development run, run that preparation script once first; the debug
+locator uses the same prepared runtime. Recipients need only the packaged app.
+The ggml MIT and Qwen Apache-2.0 licenses are included with the app resources.
+
+Pinned public sources:
+- Runtime: https://github.com/ggml-org/llama.cpp/releases/tag/b8180
+- Model: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9
+- Model SHA-256: `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`
+
+GitHub commit summary:
+
+```text
+Add local language-model subject titles (v0.6.0 build 15)
+
+- Replace extractive proposals with Qwen subject identification and grounded quotes
+- Preserve the three input comparisons and explicit archive-only name approval
+- Add a verified optional model download and cached-transcript retries
+- Bundle signed Intel/Apple Silicon llama.cpp helpers with offline inference
+- Cover prompt grounding, long-document reduction and cancellation in tests
+```
+
+
+Build 15 validation: all 51 tests passed on Intel with no test skips when the
+explicit public model fixtures were supplied. Actual Qwen inference produced
+`Dream — Hidden rooms in childhood home.m4a` and
+`Interview — Lisbon's housing crisis.m4a`, each with a matching supporting quote.
+A longer fabricated interview required three passes and successfully combined
+subject notes. Active inference cancellation and the complete archive/Whisper
+regression suite passed. These short subject runs took roughly 12 seconds each
+including loading/checking on this Mac; the three-pass example took about
+43 seconds. No private recordings or transcripts were used. Numbered subjects
+are currently conservatively rejected along with numeric date titles; manual
+archive names remain unrestricted by that model-output check. Subject usefulness
+on real recordings, native UI acceptance and Apple Silicon execution remain
+user/recipient checks.

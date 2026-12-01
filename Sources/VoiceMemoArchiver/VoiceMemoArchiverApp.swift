@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import InventoryCore
+import TranscriptionCore
 
 @main
 struct VoiceMemoArchiverApp: App {
@@ -202,6 +203,9 @@ struct ArchiveWindow: View {
             }
         }
         .task { model.start() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            lab.cancel(); SubjectEngine.stopHelpers()
+        }
         .onDisappear { playback.stop() }
         .sheet(isPresented: $showingLab) { FilenameLabPanel(lab: lab) { recording, name in
             let safe = try ArchiveNaming.filename(for: recording, override: name)

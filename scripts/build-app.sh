@@ -45,6 +45,7 @@ fi
 # Xcode can cross-compile both slices on Intel; SwiftPM combines them with lipo.
 # Keep one bundle identifier for both architectures and future updates.
 build_args=(--disable-keychain --disable-netrc --disable-sandbox --product VoiceMemoArchiver -c release --arch arm64 --arch x86_64)
+python3 scripts/prepare-subject-runtime.py
 swift build "${build_args[@]}"
 bin_path="$(swift build "${build_args[@]}" --show-bin-path)"
 /usr/bin/lipo "$bin_path/VoiceMemoArchiver" -verify_arch arm64 x86_64
@@ -53,6 +54,14 @@ build_folder="$(mktemp -d /private/tmp/voice-memo-archiver.XXXXXX)"
 app_path="$build_folder/Voice Memo Archiver.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/VoiceMemoArchiver" "$app_path/Contents/MacOS/VoiceMemoArchiver"
+mkdir -p "$app_path/Contents/Helpers"
+/usr/bin/ditto --norsrc .build/SubjectRuntime "$app_path/Contents/Helpers/SubjectRuntime"
+/bin/rm "$app_path/Contents/Helpers/SubjectRuntime/manifest.json"
+# Subject inference runs out of process, so its ggml symbols cannot collide with Whisper.
+for runtime_library in "$app_path"/Contents/Helpers/SubjectRuntime/*.dylib; do
+    /usr/bin/codesign --force --options runtime --sign "$signing_identity" "$runtime_library"
+done
+/usr/bin/codesign --force --options runtime --sign "$signing_identity" "$app_path/Contents/Helpers/SubjectRuntime/llama-completion"
 cp .build/AppIcon.icns "$app_path/Contents/Resources/AppIcon.icns"
 # The checksum-pinned Whisper XCFramework is dynamically linked. Embed and
 # re-sign its universal macOS framework with our identity for library validation.

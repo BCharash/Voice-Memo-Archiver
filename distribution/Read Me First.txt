@@ -81,3 +81,30 @@ Dream and Interview are retained. Generated names omit dates and UUIDs. Review
 Source wording, edit any suggestion, then choose Use Filename to apply it to the
 archive copy's name. This does not rename Voice Memos or export audio. Preview
 Selected remains necessary before export, including checks for duplicate names.
+
+
+SUBJECT IDENTIFICATION WITH A LOCAL LANGUAGE MODEL (BUILD 15)
+
+The filename lab now uses Qwen2.5 1.5B Instruct to identify a recording's subject,
+rather than selecting transcript words. Download Subject Model once (about
+1.12 GB, separate from Whisper). No account or API key is needed. The app verifies
+the model and stores it locally; the ZIP does not include these model weights.
+
+Analyze First 30 s gives two subject proposals: opening sentences and the entire
+30-second clip. Analyze Full Recording gives the third. You can retry using
+Identify Subjects from Cached Text without repeating transcription. If you
+transcribed first and downloaded the subject model afterward, use this button.
+The cached text is temporary and clears when selecting a different recording.
+
+Review the supporting quotes and edit before using a name. The model can be
+wrong; a matching quote does not guarantee a correct subject. Dream/Interview
+labels are retained when recognized. Dates are omitted by instruction; review
+names for mistakes. The model is asked not to invent psychological dream meanings.
+Nothing changes in Voice Memos. Use Filename updates only the archive-name draft;
+preview and export remain separate actions.
+
+Audio and text stay on this Mac. The subject model loads for each pass, then its
+process exits and releases memory; the download stays on disk. Long transcripts
+are processed in parts and combined, which can take longer and lose nuance.
+Cancel stops analysis. CPU works on Intel; Apple Silicon Metal is an experimental
+option requiring recipient testing. Python/Xcode are not needed to run the ZIP.

@@ -7,6 +7,9 @@ final class FilenameLabModel: ObservableObject {
     static let shared = FilenameLabModel()
     @Published var recording: Recording?
     @Published var available = false
+    @Published var subjectAvailable = false
+    @Published var subjectSources: [SuggestionMethod: String] = [:]
+    @Published var subjectRun: SubjectRun?
     @Published var busy = false
     @Published var downloading = false
     @Published var phase = "Check transcription before experimenting with filename suggestions."
@@ -37,9 +40,10 @@ final class FilenameLabModel: ObservableObject {
         self.reader = reader; recording = entry.recording
         self.currentFilename = currentFilename
         suggestions = []; suggestionDrafts = [:]; appliedMessage = nil
+        subjectSources = [:]; subjectRun = nil
         transcript = nil; comparisons = []; problem = nil; fraction = nil
         phase = "Ready for a one-recording transcription test."
-        Task { available = await ModelStore.shared.isAvailable() }
+        Task { available = await ModelStore.shared.isAvailable(); subjectAvailable = await ModelStore.subject.isAvailable() }
     }
     func download() {
         guard !busy else { return }
@@ -63,6 +67,54 @@ final class FilenameLabModel: ObservableObject {
             operation = UUID()
             busy = false; downloading = false; fraction = nil; task = nil
         }
+    }
+    func downloadSubject() {
+        guard !busy else { return }
+        begin("Downloading subject model…", download: true)
+        let id = operation
+        task = Task {
+            do {
+                try await ModelStore.subject.download { done, total in
+                    Task { @MainActor in
+                        guard self.operation == id else { return }
+                        self.fraction = min(1, Double(done) / Double(total))
+                        self.phase = "Downloading subject model: \(done / 1_000_000) / \(total / 1_000_000) MB"
+                    }
+                }
+                subjectAvailable = true
+                phase = "Subject model verified and saved. Identify subjects from the cached transcripts, or analyze audio."
+            } catch { subjectAvailable = await ModelStore.subject.isAvailable(); handle(error) }
+            operation = UUID(); busy = false; downloading = false; fraction = nil; task = nil
+        }
+    }
+    func identifyCachedSubjects() {
+        guard !busy, subjectAvailable, !subjectSources.isEmpty else { return }
+        begin("Identifying subjects from cached transcripts…", download: false)
+        let flag = LabCancellation(); cancellation = flag
+        let sources = subjectSources, id = operation
+        task = Task {
+            do { try await generateSubjects(sources, cancellation: flag, id: id) }
+            catch { handle(error) }
+            operation = UUID(); busy = false; fraction = nil; cancellation = nil; task = nil
+        }
+    }
+    private func generateSubjects(_ sources: [SuggestionMethod: String], cancellation: LabCancellation, id: UUID) async throws {
+        let model = await ModelStore.subject.modelURL
+        let result = try await SubjectEngine.shared.identify(sources: sources, originalTitle: recording?.title ?? "", model: model,
+            backend: backend, cancellation: cancellation) { message in
+                Task { @MainActor in
+                    guard self.operation == id else { return }
+                    self.phase = message; self.fraction = nil
+                }
+            }
+        try Task.checkCancellation()
+        for suggestion in result.suggestions {
+            suggestions.removeAll { $0.method == suggestion.method }
+            suggestions.append(suggestion)
+            suggestionDrafts[suggestion.method] = suggestion.filename ?? ""
+        }
+        subjectRun = result
+        phase = "Subject titles ready. Review the supporting quotes before using a name."
     }
     func analyze(scope: LabScope) {
         guard !busy, available, let recording else { return }
@@ -90,20 +142,21 @@ final class FilenameLabModel: ObservableObject {
                         }
                     }
                 }, onCancel: { flag.cancel() })
-                let title = recording.title ?? ""
-                let generated = await Task.detached {
-                    FilenameSuggestions.make(text: result.text, originalTitle: title, scope: scope)
-                }.value
-                try Task.checkCancellation()
-                for suggestion in generated {
-                    suggestions.removeAll { $0.method == suggestion.method }
-                    suggestions.append(suggestion)
-                    suggestionDrafts[suggestion.method] = suggestion.filename ?? ""
-                }
+                // Late Whisper progress must not overwrite the subject-model stage.
+                operation = UUID()
+                let subjectOperation = operation
                 transcript = result; resident = true
                 comparisons.append(result)
                 if comparisons.count > 6 { comparisons.removeFirst() }
-                phase = result.text.isEmpty ? "No transcript was returned. Nothing has been renamed." : "Suggestions ready. Compare the three approaches and edit before using a name."
+                let sources: [SuggestionMethod: String] = scope == .opening
+                    ? [.sentences: SubjectPrompt.openingSentences(result.text), .thirtySeconds: result.text]
+                    : [.full: result.text]
+                subjectSources.merge(sources) { _, latest in latest }
+                // Clear stale proposals for exactly the inputs just retranscribed.
+                suggestions.removeAll { sources[$0.method] != nil }
+                for method in sources.keys { suggestionDrafts.removeValue(forKey: method) }
+                if subjectAvailable { try await generateSubjects(sources, cancellation: flag, id: subjectOperation) }
+                else { phase = "Transcript ready. Download the subject model, then choose Identify Subjects; no need to transcribe again." }
             } catch { handle(error) }
             operation = UUID()
             resident = await WhisperEngine.shared.isResident
@@ -148,7 +201,7 @@ struct FilenameLabPanel: View {
                 Text("Three-way filename lab").font(.caption).foregroundStyle(.secondary)
                 Button("Done") { dismiss() }.disabled(lab.busy)
             }
-            Text("Compare opening sentences, the first 30 seconds, and the full transcript. Suggestions use transcript wording; they are editable and applied only when you choose.")
+            Text("Identify the central subject from opening sentences, the first 30 seconds, or the full transcript. Whisper transcribes; a separate local language model proposes subject titles for your review.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -176,6 +229,7 @@ struct FilenameLabPanel: View {
                     Button("Release Model") { lab.release() }.disabled(lab.busy || !lab.resident)
                 }
             }
+            subjectControls
             HStack {
                 Picker("Language", selection: $lab.language) {
                     Text("English").tag("en")
@@ -252,10 +306,28 @@ struct FilenameLabPanel: View {
         .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .onDisappear { playback.stop() }
     }
+    private var subjectControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Subject identification · \(SubjectModel.name)").font(.headline)
+            Text(lab.subjectAvailable ? "Downloaded · local language model · released after each pass" : "Separate one-time download: about 1.12 GB. No account or API key.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button(lab.subjectAvailable ? "Download Subject Model Again" : "Download Subject Model") { lab.downloadSubject() }.disabled(lab.busy)
+                Button("Identify Subjects from Cached Text") { lab.identifyCachedSubjects() }
+                    .disabled(lab.busy || !lab.subjectAvailable || lab.subjectSources.isEmpty)
+            }
+            Text("Once downloaded, audio analysis also identifies the subject. Cached text lets you retry without transcribing again. Long transcripts are processed in parts and combined; no filename is applied automatically.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let run = lab.subjectRun {
+                Text(String(format: "Subject analysis: %.1f s · %d passes · %@ · includes model loading", run.seconds, run.passes, run.backend))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(12).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+    }
     private var suggestionCards: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Current archive filename: \(lab.currentFilename)").font(.callout).textSelection(.enabled)
-            Text("Opening sentences uses the first two meaningful sentences within the 30-second clip. Generated names omit dates and UUIDs. Dream/Interview and other introductory categories are retained when recognized. These are extractive titles, not AI summaries.")
+            Text("Opening sentences uses the first two meaningful sentences within the 30-second clip. Subject titles name the topic or distinctive scene, not a retelling or dream interpretation. Recognized categories such as Dream and Interview are retained. Review for invented details; supporting quotes do not guarantee a correct title.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(SuggestionMethod.allCases) { method in
                 VStack(alignment: .leading, spacing: 6) {
@@ -278,10 +350,10 @@ struct FilenameLabPanel: View {
                                     } catch { lab.problem = error.localizedDescription }
                                 }.disabled(lab.busy || (lab.suggestionDrafts[method] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             }
-                            DisclosureGroup("Source wording") { Text(suggestion.evidence).font(.caption).textSelection(.enabled) }
+                            DisclosureGroup("Supporting quote from transcript") { Text(suggestion.evidence).font(.caption).textSelection(.enabled) }
                         } else { Text(suggestion.evidence).font(.caption).foregroundStyle(.secondary) }
                     } else {
-                        Text(method == .full ? "Run Analyze Full Recording to generate this suggestion." : "Run Analyze First 30 s to generate this suggestion.")
+                        Text(method == .full ? "Analyze Full Recording, then identify its subject." : "Analyze First 30 s, then identify its subjects.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(12).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))

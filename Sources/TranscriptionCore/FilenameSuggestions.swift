@@ -76,7 +76,7 @@ public enum FilenameSuggestions {
             return FilenameSuggestion(method: method, filename: String(stem.prefix(90)).trimmingCharacters(in: .whitespaces) + ".m4a", evidence: chosen.map(\.text).joined(separator: " "))
         }
     }
-    private static func category(in text: String) -> String? {
+    public static func category(in text: String) -> String? {
         // Only an introductory declaration supplies a category, not an incidental
         // mention later in a story. Current source title is a secondary hint.
         let opening = String(text.prefix(160)).lowercased().replacingOccurrences(of: "^[0-9\\s_./-]+", with: "", options: .regularExpression)

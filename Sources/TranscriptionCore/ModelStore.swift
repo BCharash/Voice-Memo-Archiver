@@ -15,6 +15,24 @@ public enum BaseModel {
     public static let url = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin")!
 }
 
+public struct ModelSpecification: Sendable {
+    public let filename: String
+    public let bytes: Int64
+    public let sha256: String
+    public let url: URL
+    public init(filename: String, bytes: Int64, sha256: String, url: URL) {
+        self.filename = filename; self.bytes = bytes; self.sha256 = sha256; self.url = url
+    }
+    public static let whisper = ModelSpecification(filename: "ggml-base-60ed5bc3.bin", bytes: BaseModel.bytes, sha256: BaseModel.sha256, url: BaseModel.url)
+}
+public enum SubjectModel {
+    public static let name = "Qwen2.5 1.5B Instruct · Q4_K_M"
+    public static let specification = ModelSpecification(
+        filename: "qwen2.5-1.5b-subject-6a1a2eb6.gguf", bytes: 1_117_320_736,
+        sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        url: URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf")!)
+}
+
 public enum ModelIntegrity {
     public static func verify(_ url: URL, bytes: Int64, sha256: String, cancelled: () -> Bool = { false }) throws {
         let file = try FileHandle(forReadingFrom: url)
@@ -38,18 +56,21 @@ public enum ModelIntegrity {
 
 public actor ModelStore {
     public static let shared = ModelStore()
+    public static let subject = ModelStore(specification: SubjectModel.specification)
     public let directory: URL
     private var downloading = false
-    public init(directory: URL? = nil) {
+    private let specification: ModelSpecification
+    public init(directory: URL? = nil, specification: ModelSpecification = .whisper) {
+        self.specification = specification
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("VoiceMemoArchiver/FilenameLab/Models", isDirectory: true)
     }
-    public var modelURL: URL { directory.appendingPathComponent("ggml-base-60ed5bc3.bin") }
+    public var modelURL: URL { directory.appendingPathComponent(specification.filename) }
     public func isAvailable() -> Bool {
-        (try? modelURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(BaseModel.bytes)
+        (try? modelURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(specification.bytes)
     }
     public func verifiedModel(cancelled: @Sendable () -> Bool) throws -> URL {
-        try ModelIntegrity.verify(modelURL, bytes: BaseModel.bytes, sha256: BaseModel.sha256, cancelled: cancelled)
+        try ModelIntegrity.verify(modelURL, bytes: specification.bytes, sha256: specification.sha256, cancelled: cancelled)
         return modelURL
     }
     public func download(progress: @escaping @Sendable (Int64, Int64) -> Void) async throws {
@@ -59,10 +80,10 @@ public actor ModelStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let temporary = directory.appendingPathComponent(".download-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }
-        let download = ModelDownload(destination: temporary, progress: progress)
+        let download = ModelDownload(destination: temporary, specification: specification, progress: progress)
         try await download.run()
         try Task.checkCancellation()
-        try ModelIntegrity.verify(temporary, bytes: BaseModel.bytes, sha256: BaseModel.sha256, cancelled: { Task.isCancelled })
+        try ModelIntegrity.verify(temporary, bytes: specification.bytes, sha256: specification.sha256, cancelled: { Task.isCancelled })
         try Task.checkCancellation()
         guard rename(temporary.path, modelURL.path) == 0 else { throw LabError("Could not save the verified model.") }
     }
@@ -70,14 +91,15 @@ public actor ModelStore {
 
 private final class ModelDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let destination: URL
+    let specification: ModelSpecification
     let progress: @Sendable (Int64, Int64) -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, Error>?
     private var session: URLSession?
     private var cancelled = false
     private var finished = false
-    init(destination: URL, progress: @escaping @Sendable (Int64, Int64) -> Void) {
-        self.destination = destination; self.progress = progress
+    init(destination: URL, specification: ModelSpecification, progress: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.destination = destination; self.specification = specification; self.progress = progress
     }
     func run() async throws {
         try await withTaskCancellationHandler(operation: {
@@ -94,7 +116,7 @@ private final class ModelDownload: NSObject, URLSessionDownloadDelegate, @unchec
                 config.timeoutIntervalForRequest = 60
                 let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
                 self.session = session
-                let task = session.downloadTask(with: BaseModel.url)
+                let task = session.downloadTask(with: specification.url)
                 lock.unlock()
                 task.resume()
             }
@@ -116,8 +138,8 @@ private final class ModelDownload: NSObject, URLSessionDownloadDelegate, @unchec
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        progress(totalBytesWritten, BaseModel.bytes)
-        if totalBytesWritten > BaseModel.bytes { session.invalidateAndCancel() }
+        progress(totalBytesWritten, specification.bytes)
+        if totalBytesWritten > specification.bytes { session.invalidateAndCancel() }
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 else {
