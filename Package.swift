@@ -14,6 +14,7 @@ let package = Package(
         .target(name: "InventoryCore", dependencies: ["CSQLite"]),
         .executableTarget(name: "VoiceMemoArchiver", dependencies: ["InventoryCore", "TranscriptionCore"], resources: [.process("Resources")]),
         .testTarget(name: "InventoryCoreTests", dependencies: ["InventoryCore", "CSQLite"]),
-        .testTarget(name: "TranscriptionCoreTests", dependencies: ["TranscriptionCore"])
+        .testTarget(name: "TranscriptionCoreTests", dependencies: ["TranscriptionCore"]),
+        .testTarget(name: "VoiceMemoArchiverTests", dependencies: ["VoiceMemoArchiver", "InventoryCore", "TranscriptionCore"])
     ]
 )

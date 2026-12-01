@@ -2,12 +2,13 @@ import XCTest
 @testable import TranscriptionCore
 
 final class TranscriptInputTests: XCTestCase {
-    func testOneFullTranscriptSuppliesThreeDistinctInputs() {
+    func testOneFullTranscriptSuppliesFourDistinctInputs() {
         let text = "Dream. Wednesday June twenty third. Hidden rooms opened behind the kitchen. A garden stretched beyond the house. Later we visited the school."
         let tokens = [TimedToken(text: " Hidden rooms", start: 5, end: 15), TimedToken(text: " opened", start: 15, end: 20), TimedToken(text: " behind the kitchen.", start: 20, end: 29), TimedToken(text: " A garden", start: 29, end: 31), TimedToken(text: " stretched beyond the house.", start: 31, end: 40)]
         let sources = TranscriptInputs.sources(text: text, tokens: tokens, audioSeconds: 60)
-        XCTAssertEqual(sources.count, 3)
+        XCTAssertEqual(sources.count, 4)
         XCTAssertEqual(sources[.sentences], "Hidden rooms opened behind the kitchen.")
+        XCTAssertEqual(sources[.twoSentences], "Hidden rooms opened behind the kitchen. A garden stretched beyond the house.")
         XCTAssertEqual(sources[.thirtySeconds], "Hidden rooms opened behind the kitchen.")
         XCTAssertEqual(sources[.full], text)
         XCTAssertFalse(sources[.thirtySeconds]!.contains("garden"))

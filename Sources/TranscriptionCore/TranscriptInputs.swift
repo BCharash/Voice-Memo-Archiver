@@ -42,6 +42,6 @@ public enum TranscriptInputs {
     public static func sources(text: String, tokens: [TimedToken], audioSeconds: Double) -> [SuggestionMethod: String] {
         // For short recordings no boundary approximation is necessary.
         let opening = audioSeconds <= 30 ? text : prefix(tokens)
-        return [.sentences: SubjectPrompt.firstMeaningfulSentence(text), .thirtySeconds: opening, .full: text]
+        return [.sentences: SubjectPrompt.firstMeaningfulSentence(text), .twoSentences: SubjectPrompt.openingSentences(text), .thirtySeconds: opening, .full: text]
     }
 }

@@ -10,7 +10,7 @@ public enum LabScope: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum SuggestionMethod: String, CaseIterable, Identifiable, Sendable {
-    case sentences = "First meaningful sentence", thirtySeconds = "Opening 30 seconds", full = "Full transcript"
+    case sentences = "First meaningful sentence", twoSentences = "First two meaningful sentences", thirtySeconds = "Opening 30 seconds", full = "Full transcript"
     public var id: String { rawValue }
 }
 public struct FilenameSuggestion: Identifiable, Sendable {

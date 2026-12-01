@@ -5,6 +5,7 @@ import TranscriptionCore
 
 @main
 struct VoiceMemoArchiverApp: App {
+    @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var lifecycle
     init() { BrandAssets.registerFont() }
     var body: some Scene {
         WindowGroup("Voice Memo Archiver") {
@@ -171,9 +172,7 @@ final class ArchiveModel: ObservableObject {
 struct ArchiveWindow: View {
     @StateObject private var model = ArchiveModel()
     @StateObject private var playback = AudioPlaybackModel.shared
-    @State private var showingPlayback = false
     @StateObject private var lab = FilenameLabModel.shared
-    @State private var showingLab = false
     @State private var focused: Int64?
     @State private var showingAccessHelp = false
     private let accent = Color.indigo
@@ -214,17 +213,7 @@ struct ArchiveWindow: View {
             }
         }
         .task { model.start() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            lab.cancel(); SubjectEngine.stopHelpers()
-        }
-        .onDisappear { playback.stop() }
-        .sheet(isPresented: $showingLab) { FilenameLabPanel(lab: lab) { recording, name in
-            let safe = try ArchiveNaming.filename(for: recording, override: name)
-            model.setFilename(safe, for: recording)
-            return safe
-        } }
         .sheet(isPresented: $showingAccessHelp) { accessHelp }
-        .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
         .alert("Voice Memo Archiver", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Open Full Disk Access Settings") { model.error = nil; openAccessSettings() }
             Button("OK") { model.error = nil }
@@ -329,7 +318,7 @@ struct ArchiveWindow: View {
                         Button {
                             do {
                                 try playback.open(row.entry.recording, reader: model.reader)
-                                showingPlayback = true
+                                AudioPlaybackWindowController.shared.present()
                             } catch { model.error = error.localizedDescription }
                         } label: { Image(systemName: "play.circle.fill").font(.title3) }
                             .buttonStyle(.borderless)
@@ -375,7 +364,14 @@ struct ArchiveWindow: View {
                     Text(row.recording.status.rawValue).font(.caption).foregroundStyle(.secondary)
                     ForEach(row.issues, id: \.self) { Text($0).font(.caption) }
                     Button {
-                        do { playback.stop(); try lab.select(row, reader: model.reader, currentFilename: model.filename(for: row.recording)); showingLab = true }
+                        do {
+                            try lab.select(row, reader: model.reader, currentFilename: model.filename(for: row.recording))
+                            FilenameLabWindowController.shared.present { recording, name in
+                                let safe = try ArchiveNaming.filename(for: recording, override: name)
+                                model.setFilename(safe, for: recording)
+                                return safe
+                            }
+                        }
                         catch { model.error = error.localizedDescription }
                     } label: { Label("Filename Lab…", systemImage: "flask") }
                     .disabled(lab.busy || row.recording.status != .active || row.audioDuration == nil || !row.issues.isEmpty)

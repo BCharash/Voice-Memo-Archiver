@@ -128,3 +128,25 @@ CPU worker threads can be adjusted for both models. More threads are not always
 faster; compare the displayed timings. To apply new settings to cached audio,
 choose Transcribe Again. Intel still uses CPU; Apple Silicon Metal behavior needs
 recipient testing. Both model downloads from earlier builds are reused.
+
+
+BASE/SMALL AND FOUR SUBJECT TITLES (BUILD 17)
+
+Open Filename Lab and select Base or Small under Transcription model. Base is
+about 148 MB; Small is about 488 MB and may improve recognition at the cost of
+more memory and processing time. Download the selected model once. Both can stay
+on disk, but only one Whisper model is loaded. The subject-model download is
+unchanged. Switching Base/Small prompts a fresh transcription; cached labels and
+timings show which model actually produced the text.
+
+Transcribe Base/Small & Suggest Four produces titles from the first meaningful
+sentence, first two meaningful sentences, first 30 seconds, and all text. The
+sentence inputs skip introductory dates/category wording and are not fixed-time
+clips. This version still transcribes the full recording once; automatic early
+stopping after one/two sentences comes later. Review before Use Filename.
+
+The lab and player now open in separate nonmodal windows. Listen while scrolling
+the transcript or using the library. You can move the floating player aside.
+Closing the lab leaves audio playing; Close Player stops it. Cancel or finish an
+active analysis before closing the lab. Refresh deliberately stops playback.
+Save Transcript still exports the full text to a location you choose.

@@ -8,7 +8,12 @@ import TranscriptionCore
 final class FilenameLabModel: ObservableObject {
     static let shared = FilenameLabModel()
     @Published var recording: Recording?
-    @Published var available = false
+    @Published var downloadedWhisper: Set<WhisperModelChoice> = []
+    @Published var whisperModel: WhisperModelChoice = WhisperModelChoice(rawValue: UserDefaults.standard.string(forKey: "lab.whisperModel") ?? "") ?? .base {
+        didSet { UserDefaults.standard.set(whisperModel.rawValue, forKey: "lab.whisperModel") }
+    }
+    var available: Bool { downloadedWhisper.contains(whisperModel) }
+    var requiresTranscription: Bool { transcript == nil || transcript?.variant != whisperModel }
     @Published var subjectAvailable = false
     @Published var subjectSources: [SuggestionMethod: String] = [:]
     @Published var subjectRun: SubjectRun?
@@ -31,6 +36,7 @@ final class FilenameLabModel: ObservableObject {
     private var cancellation: LabCancellation?
     private var operation = UUID()
     private var reader = LibraryReader()
+    var playbackReader: LibraryReader { reader }
 
     func select(_ entry: InventoryEntry, reader: LibraryReader, currentFilename: String) throws {
         guard !busy else { throw LabError("The lab is already working on a recording. Cancel or let it finish first.") }
@@ -46,7 +52,7 @@ final class FilenameLabModel: ObservableObject {
            let cached = transcript,
            let current = try? AudioSourceIdentity.capture(reader.playbackURL(for: entry.recording)), current == cached.sourceIdentity {
             self.reader = reader; recording = entry.recording; self.currentFilename = currentFilename
-            phase = "Using the cached full transcript. Generate all three titles without transcribing again."
+            phase = "Using the cached full transcript. Generate all four titles without transcribing again."
             return
         }
         self.reader = reader; recording = entry.recording
@@ -55,25 +61,32 @@ final class FilenameLabModel: ObservableObject {
         subjectSources = [:]; subjectRun = nil
         transcript = nil; comparisons = []; problem = nil; fraction = nil
         phase = "Ready for a one-recording transcription test."
-        Task { available = await ModelStore.shared.isAvailable(); subjectAvailable = await ModelStore.subject.isAvailable() }
+        Task {
+            var downloaded: Set<WhisperModelChoice> = []
+            for choice in WhisperModelChoice.allCases where await ModelStore.whisper(choice).isAvailable() { downloaded.insert(choice) }
+            downloadedWhisper = downloaded
+            subjectAvailable = await ModelStore.subject.isAvailable()
+        }
     }
     func download() {
         guard !busy else { return }
-        begin("Downloading Whisper Base…", download: true)
+        let choice = whisperModel
+        let store = ModelStore.whisper(choice)
+        begin("Downloading \(choice.name)…", download: true)
         let id = operation
         task = Task {
             do {
-                try await ModelStore.shared.download { done, total in
+                try await store.download { done, total in
                     Task { @MainActor in
                         guard self.operation == id else { return }
                         self.fraction = min(1, Double(done) / Double(total))
                         self.phase = "Downloading model: \(done / 1_000_000) / \(total / 1_000_000) MB"
                     }
                 }
-                available = true
+                downloadedWhisper.insert(choice)
                 phase = "Model saved locally. Its checksum will also be checked before loading."
             } catch {
-                available = await ModelStore.shared.isAvailable()
+                if await store.isAvailable() { downloadedWhisper.insert(choice) } else { downloadedWhisper.remove(choice) }
                 handle(error)
             }
             operation = UUID()
@@ -156,18 +169,19 @@ final class FilenameLabModel: ObservableObject {
         let language = language
         let backend = backend
         let threads = cpuThreads
+        let variant = whisperModel
         let flag = LabCancellation(); cancellation = flag
         task = Task {
             do {
                 let audio = try reader.playbackURL(for: recording)
-                let model = await ModelStore.shared.modelURL
+                let model = await ModelStore.whisper(variant).modelURL
                 let result = try await withTaskCancellationHandler(operation: {
-                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, language: language, backend: backend, scope: .full, cpuThreads: threads, cancellation: flag) { progress in
+                    try await WhisperEngine.shared.transcribe(audio: audio, model: model, variant: variant, language: language, backend: backend, scope: .full, cpuThreads: threads, cancellation: flag) { progress in
                         Task { @MainActor in
                             guard self.operation == id else { return }
                             switch progress {
                             case .validatingModel: self.phase = "Checking model integrity…"; self.fraction = nil
-                            case .loadingModel: self.phase = "Loading Whisper Base into memory…"; self.fraction = nil
+                            case .loadingModel: self.phase = "Loading \(variant.name) into memory…"; self.fraction = nil
                             case .decoding(let value): self.phase = "Preparing local audio…"; self.fraction = value
                             case .transcribing(let percent): self.phase = "Transcribing locally: \(percent)%"; self.fraction = Double(percent) / 100
                             }
@@ -184,7 +198,7 @@ final class FilenameLabModel: ObservableObject {
                 subjectSources = sources
                 suggestions = []; suggestionDrafts = [:]; subjectRun = nil
                 if subjectAvailable { try await generateSubjects(sources, cancellation: flag, id: subjectOperation) }
-                else { phase = "Transcript ready. Download the subject model, then choose Generate All Three Titles; no need to transcribe again." }
+                else { phase = "Transcript ready. Download the subject model, then choose Generate All Four Titles; no need to transcribe again." }
             } catch { handle(error) }
             operation = UUID()
             resident = await WhisperEngine.shared.isResident
@@ -218,18 +232,17 @@ final class FilenameLabModel: ObservableObject {
 struct FilenameLabPanel: View {
     @ObservedObject var lab: FilenameLabModel
     let applyFilename: (Recording, String) throws -> String
+    let closeWindow: () -> Void
     @StateObject private var playback = AudioPlaybackModel.shared
-    @State private var showingPlayback = false
-    @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Filename Lab", systemImage: "flask").font(.title2.bold())
                 Spacer()
-                Text("Three-way filename lab").font(.caption).foregroundStyle(.secondary)
-                Button("Done") { dismiss() }.disabled(lab.busy)
+                Text("Four-way filename lab").font(.caption).foregroundStyle(.secondary)
+                Button("Done") { closeWindow() }.disabled(lab.busy)
             }
-            Text("Transcribe once. Compare three subject titles: first meaningful sentence, first 30 seconds, and the full transcript. A local language model proposes names; you choose what to use.")
+            Text("Transcribe once. Compare four subject titles: first sentence, first two sentences, first 30 seconds, and the full transcript. A local language model proposes names; you choose what to use.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -244,17 +257,22 @@ struct FilenameLabPanel: View {
                 }
             }
             Divider()
+            Picker("Transcription model", selection: $lab.whisperModel) {
+                ForEach(WhisperModelChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
+            }.pickerStyle(.segmented).disabled(lab.busy)
+            Text("Base and Small are separate optional downloads. Only one Whisper model is loaded at a time; the subject model is unchanged. Small may improve recognition, with higher memory use and longer inference.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(BaseModel.name).font(.headline)
-                    Text(lab.available ? "Downloaded · CPU / Metal · local processing" : "One-time download: about 148 MB · audio stays on this Mac")
+                    Text(lab.whisperModel.name).font(.headline)
+                    Text(lab.available ? "Downloaded · CPU / Metal · local processing" : "Download: about \(lab.whisperModel.downloadMB) MB · audio stays on this Mac")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if !lab.available { Button("Download Model") { lab.download() }.disabled(lab.busy) }
                 else {
                     Button("Download Again") { lab.download() }.disabled(lab.busy)
-                    Button("Release Model") { lab.release() }.disabled(lab.busy || !lab.resident)
+                    Button("Release Loaded Whisper") { lab.release() }.disabled(lab.busy || !lab.resident)
                 }
             }
             subjectControls
@@ -267,9 +285,9 @@ struct FilenameLabPanel: View {
                 Spacer()
                 if lab.busy { Button("Cancel") { lab.cancel() } }
                 else {
-                    Button(lab.transcript == nil ? "Transcribe & Suggest All Three" : "Generate All Three Titles") {
-                        if lab.transcript == nil { lab.analyze() } else { lab.identifyCachedSubjects() }
-                    }.buttonStyle(.borderedProminent).disabled(lab.transcript == nil ? !lab.available : !lab.subjectAvailable)
+                    Button(lab.requiresTranscription ? "Transcribe \(lab.whisperModel.rawValue) & Suggest Four" : "Generate All Four Titles") {
+                        if lab.requiresTranscription { lab.analyze() } else { lab.identifyCachedSubjects() }
+                    }.buttonStyle(.borderedProminent).disabled(lab.requiresTranscription ? !lab.available : !lab.subjectAvailable)
                     if lab.transcript != nil {
                         Button("Transcribe Again") { lab.analyze() }.disabled(!lab.available)
                     }
@@ -304,7 +322,7 @@ struct FilenameLabPanel: View {
                     }.fontWeight(.semibold)
                     ForEach(Array(lab.comparisons.enumerated()), id: \.offset) { _, run in
                         GridRow {
-                            Text("Full · \(run.requestedBackend.rawValue) · \(run.cpuThreads) threads · \(run.reusedModel ? "resident" : "loaded")")
+                            Text("\(run.variant.rawValue) · \(run.requestedBackend.rawValue) · \(run.cpuThreads) threads · \(run.reusedModel ? "resident" : "loaded")")
                             Text(seconds(run.preparationSeconds)); Text(seconds(run.modelLoadSeconds))
                             Text(seconds(run.transcriptionSeconds)); Text(seconds(run.elapsedSeconds))
                         }
@@ -314,7 +332,7 @@ struct FilenameLabPanel: View {
             suggestionCards
             if let transcript = lab.transcript {
                 Button("Save Transcript…") { lab.saveTranscript() }.disabled(lab.busy)
-                Text("Cached full transcript · all three title inputs share this transcription. Changing processing settings takes effect for audio only when you choose Transcribe Again.")
+                Text("Cached \(transcript.variant.name) transcript · all four title inputs share this transcription. Changing processing settings takes effect for audio only when you choose Transcribe Again.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text(transcript.backendStatus).font(.caption.bold())
                 Text(String(format: "Audio %.1f s · Analysis %.1f s · Language %@ · %@", transcript.audioSeconds, transcript.elapsedSeconds,
@@ -339,10 +357,8 @@ struct FilenameLabPanel: View {
             }
             }
             Text(AppBuild.label).font(.caption).foregroundStyle(.secondary)
-        }.padding(24).frame(width: 840, height: 760)
-        .interactiveDismissDisabled(lab.busy)
-        .sheet(isPresented: $showingPlayback, onDismiss: { playback.stop() }) { AudioPlaybackPanel(playback: playback) }
-        .onDisappear { playback.stop() }
+        }.padding(24).frame(minWidth: 760, idealWidth: 900, maxWidth: .infinity, minHeight: 520, idealHeight: 720, maxHeight: .infinity)
+
     }
     private var subjectControls: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -353,7 +369,7 @@ struct FilenameLabPanel: View {
                 Button(lab.subjectAvailable ? "Download Subject Model Again" : "Download Subject Model") { lab.downloadSubject() }.disabled(lab.busy)
 
             }
-            Text("Once downloaded, a single full transcription supplies all three subject titles. Generate All Three Titles retries from cached text. Long transcripts are processed in parts and combined; no filename is applied automatically.")
+            Text("Once downloaded, a single full transcription supplies all four subject titles. Generate All Four Titles retries from cached text. Long transcripts are processed in parts and combined; no filename is applied automatically.")
                 .font(.caption).foregroundStyle(.secondary)
             if let run = lab.subjectRun {
                 Text(String(format: "Subject analysis: %.1f s · %d passes · %@ · includes model loading", run.seconds, run.passes, run.backend))
@@ -364,7 +380,7 @@ struct FilenameLabPanel: View {
     private var suggestionCards: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Current archive filename: \(lab.currentFilename)").font(.callout).textSelection(.enabled)
-            Text("The first meaningful sentence skips introductory date/category boilerplate. The 30-second input uses estimated word timing from the same full transcript and excludes words crossing the boundary. Subject titles name the topic or distinctive scene, not a retelling or dream interpretation. Recognized categories such as Dream and Interview are retained. Review for invented details; supporting quotes do not guarantee a correct title.")
+            Text("Sentence-based inputs use one or two meaningful sentences from the full transcript, skipping introductory date/category boilerplate; they are not fixed-duration clips. The 30-second input uses estimated word timing from the same full transcript and excludes words crossing the boundary. Subject titles name the topic or distinctive scene, not a retelling or dream interpretation. Recognized categories such as Dream and Interview are retained. Review for invented details; supporting quotes do not guarantee a correct title.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(SuggestionMethod.allCases) { method in
                 VStack(alignment: .leading, spacing: 6) {
@@ -390,7 +406,7 @@ struct FilenameLabPanel: View {
                             DisclosureGroup("Supporting quote from transcript") { Text(suggestion.evidence).font(.caption).textSelection(.enabled) }
                         } else { Text(suggestion.evidence).font(.caption).foregroundStyle(.secondary) }
                     } else {
-                        Text("Transcribe & Suggest All Three fills this title. If a transcript is already cached, download the subject model and choose Generate All Three Titles.")
+                        Text("Transcribe & Suggest All Four fills this title. If a transcript is already cached, download the subject model and choose Generate All Four Titles.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(12).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
@@ -399,7 +415,7 @@ struct FilenameLabPanel: View {
         }
     }
     private func play(_ recording: Recording, at seconds: Double = 0) {
-        do { try playback.open(recording, reader: LibraryReader()); playback.seek(seconds); showingPlayback = true }
+        do { try playback.open(recording, reader: lab.playbackReader); playback.seek(seconds); AudioPlaybackWindowController.shared.present() }
         catch { lab.problem = error.localizedDescription }
     }
     private func seconds(_ value: Double) -> String { String(format: "%.2f s", value) }

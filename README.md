@@ -706,3 +706,78 @@ These single-run CPU measurements are not a general speed guarantee and justify
 keeping the default at four while exposing the control. Startup indicator,
 Save Transcript panel and native workflow still need user acceptance. Apple
 Silicon execution remains a recipient test.
+
+
+## Base/Small, four titles and nonmodal playback (0.8.0, Build 17)
+
+**Filename Lab** and **Audio Playback** are now independent native windows rather
+than sheets. Start playback from a library row, the lab's Listen button or a
+transcript timestamp. The floating player keeps play/pause, seeking and ten-second
+skip controls. You can scroll/select transcript text, edit a proposed filename,
+or use the main library while listening. Closing the lab leaves playback running;
+closing the player stops it. Refresh still deliberately stops playback. A running
+lab job must be cancelled or completed before closing its window; the main window
+and player remain accessible while it works.
+
+The lab's **Transcription model** picker offers multilingual **Base** (~148 MB)
+and **Small** (~488 MB). Both may stay downloaded, but only one Whisper context is
+loaded at a time. Qwen's separate subject model is unchanged. The selected model
+is remembered in app-local preferences. Choose Small, download it once, then use
+**Transcribe Small & Suggest Four**. Small is a candidate for better recognition,
+not a guarantee; it uses more memory and may take substantially longer on Intel.
+
+Changing Base/Small makes the primary action request a fresh transcription with
+the newly selected model. A cached Base transcript is never silently presented
+as Small. Cached transcript labels and timing rows name the actual model used.
+Context reuse is keyed by model URL, model identity and backend, with each model's
+own pinned size/hash. A mismatched model file is rejected. Downloaded Base files
+from earlier builds remain usable; switching does not require redownloading them.
+
+One full transcription supplies **four** independent subject-title inputs:
+
+1. First meaningful sentence.
+2. First two meaningful sentences.
+3. Speech within the opening 30 seconds, using estimated token timing.
+4. Full transcript (with subject-note reduction for long text).
+
+Sentence inputs skip date/category boilerplate and are derived from recognized
+text; they do not have a fixed 10/20/30-second limit. The second sentence may end
+after 30 seconds, which is an intentional comparison against the timed input.
+This release still transcribes the entire recording before producing the four
+titles. Progressive stopping after one/two sentences is not implemented. Reuse,
+Save Transcript, explicit Use Filename, collision checks and original-audio
+preservation work as before. The existing 30-minute lab limit remains.
+
+Small uses the same pinned public model-repository revision as Base:
+`5359861c739e955e79d9a303bcbc70fb988958b1`, file `ggml-small.bin`,
+487,601,967 bytes, SHA-256
+`1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`.
+Model weights are optional downloads and are not bundled in the ZIP. Existing
+CPU-thread controls and Apple Silicon Metal selection remain; Intel GPU fallback
+and the need for Apple Silicon recipient testing are unchanged.
+
+GitHub commit summary:
+
+```text
+Add Whisper Small, four title comparisons and nonmodal playback (build 17)
+
+- Offer verified Base/Small downloads and identify the actual cached model
+- Compare one sentence, two sentences, first 30 seconds and full transcript
+- Move the lab and player into independent windows for simultaneous use
+- Preserve playback controls, transcript saving and explicit filename approval
+- Test model switching, four input scopes and nonmodal window behavior
+```
+
+
+Build 17 validation: all 60 tests passed on Intel with the public model fixtures
+supplied. Actual Small inference returned the expected public speech content,
+reused its resident context, rejected a Small file declared as Base, and switched
+back to Base without reusing the wrong context. The 11-second public sample took
+17.15 seconds cold total and 13.24 seconds resident inference with Small in one
+run; this is functionality evidence, not an accuracy or general speed claim.
+Four-input tests confirm the second meaningful sentence can lie outside the
+30-second prefix. A synthetic native-window smoke test confirmed both windows
+are visible without sheet parents or an app modal window, closing the lab leaves
+the player open, and closing the player stops it. No personal recordings were
+used. Real-world transcription/title quality, listening while scrolling, and
+Apple Silicon execution remain user/recipient acceptance checks.

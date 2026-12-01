@@ -15,6 +15,14 @@ public enum BaseModel {
     public static let url = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin")!
 }
 
+public enum WhisperModelChoice: String, CaseIterable, Identifiable, Sendable {
+    case base = "Base", small = "Small"
+    public var id: String { rawValue }
+    public var name: String { "Whisper " + rawValue + " (multilingual)" }
+    public var specification: ModelSpecification { self == .base ? .whisper : .small }
+    public var downloadMB: Int64 { (specification.bytes + 500_000) / 1_000_000 }
+}
+
 public struct ModelSpecification: Sendable {
     public let filename: String
     public let bytes: Int64
@@ -23,6 +31,10 @@ public struct ModelSpecification: Sendable {
     public init(filename: String, bytes: Int64, sha256: String, url: URL) {
         self.filename = filename; self.bytes = bytes; self.sha256 = sha256; self.url = url
     }
+    public static let small = ModelSpecification(
+        filename: "ggml-small-1be3a9b2.bin", bytes: 487_601_967,
+        sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin")!)
     public static let whisper = ModelSpecification(filename: "ggml-base-60ed5bc3.bin", bytes: BaseModel.bytes, sha256: BaseModel.sha256, url: BaseModel.url)
 }
 public enum SubjectModel {
@@ -56,6 +68,8 @@ public enum ModelIntegrity {
 
 public actor ModelStore {
     public static let shared = ModelStore()
+    public static let small = ModelStore(specification: .small)
+    public static func whisper(_ choice: WhisperModelChoice) -> ModelStore { choice == .base ? .shared : .small }
     public static let subject = ModelStore(specification: SubjectModel.specification)
     public let directory: URL
     private var downloading = false

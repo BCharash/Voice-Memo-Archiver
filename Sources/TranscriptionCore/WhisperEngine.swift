@@ -52,6 +52,7 @@ private final class BackendEvidence: @unchecked Sendable {
 }
 
 public struct LabTranscript: Sendable {
+    public let variant: WhisperModelChoice
     public let scope: LabScope
     public let sourceIdentity: AudioSourceIdentity
     public let tokens: [TimedToken]
@@ -84,6 +85,7 @@ public actor WhisperEngine {
     private var processing = false
     private var context: OpaquePointer?
     private var loadedURL: URL?
+    private var loadedVariant: WhisperModelChoice?
     private var loadedBackend: LabBackend?
     private var backendStatus = "CPU"
     public init() {}
@@ -91,9 +93,9 @@ public actor WhisperEngine {
     public var isResident: Bool { context != nil }
     public func unload() {
         if let context { whisper_free(context) }
-        context = nil; loadedURL = nil; loadedBackend = nil
+        context = nil; loadedURL = nil; loadedVariant = nil; loadedBackend = nil
     }
-    public func transcribe(audio: URL, model: URL, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cpuThreads: Int = 4, cancellation: LabCancellation,
+    public func transcribe(audio: URL, model: URL, variant: WhisperModelChoice = .base, language: String = "en", backend: LabBackend = .cpu, scope: LabScope = .full, cpuThreads: Int = 4, cancellation: LabCancellation,
                            progress: @escaping @Sendable (LabProgress) -> Void = { _ in }) async throws -> LabTranscript {
         guard !processing else { throw LabError("The lab already has an active analysis.") }
         processing = true
@@ -107,11 +109,11 @@ public actor WhisperEngine {
         let sampleCount = scope.sampleCount(available: decoded.count, rate: AudioDecoder.sampleRate)
         let samples = sampleCount == decoded.count ? decoded : Array(decoded.prefix(sampleCount))
         let prepared = ProcessInfo.processInfo.systemUptime
-        let reused = context != nil && loadedURL == model && loadedBackend == backend
+        let reused = context != nil && loadedURL == model && loadedVariant == variant && loadedBackend == backend
         let loadingStart = ProcessInfo.processInfo.systemUptime
         if !reused {
             progress(.validatingModel)
-            try ModelIntegrity.verify(model, bytes: BaseModel.bytes, sha256: BaseModel.sha256, cancelled: { cancellation.isCancelled })
+            try ModelIntegrity.verify(model, bytes: variant.specification.bytes, sha256: variant.specification.sha256, cancelled: { cancellation.isCancelled })
             unload()
             progress(.loadingModel)
             var options = whisper_context_default_params()
@@ -122,8 +124,9 @@ public actor WhisperEngine {
                 if let text { BackendEvidence.shared.accept(String(cString: text)) }
             }, nil)
             context = model.path.withCString { whisper_init_from_file_with_params($0, options) }
-            guard context != nil else { throw LabError("Whisper Base could not be loaded. Release the model and retry.") }
+            guard context != nil else { throw LabError("\(variant.name) could not be loaded. Release the model and retry.") }
             loadedURL = model
+            loadedVariant = variant
             loadedBackend = backend
             backendStatus = backend == .metal && !LabBackend.supportsMetal
                 ? "CPU fallback (Metal requires Apple Silicon in this build)"
@@ -187,7 +190,7 @@ public actor WhisperEngine {
         }
         let languageID = whisper_full_lang_id(context)
         let detected = whisper_lang_str(languageID).map { String(cString: $0) } ?? "unknown"
-        return LabTranscript(scope: scope, sourceIdentity: sourceBefore, tokens: tokens, cpuThreads: Int(params.n_threads), segments: segments, detectedLanguage: detected,
+        return LabTranscript(variant: variant, scope: scope, sourceIdentity: sourceBefore, tokens: tokens, cpuThreads: Int(params.n_threads), segments: segments, detectedLanguage: detected,
             audioSeconds: Double(samples.count) / AudioDecoder.sampleRate,
             elapsedSeconds: ProcessInfo.processInfo.systemUptime - start, reusedModel: reused,
             requestedBackend: backend, backendStatus: backendStatus,

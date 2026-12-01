@@ -108,7 +108,7 @@ final class TranscriptionCoreTests: XCTestCase {
         XCTAssertGreaterThan(transcript.audioSeconds, 30)
         XCTAssertTrue(transcript.tokens.contains { $0.end > 30 })
         let inputs = TranscriptInputs.sources(text: transcript.text, tokens: transcript.tokens, audioSeconds: transcript.audioSeconds)
-        XCTAssertEqual(inputs.count, 3)
+        XCTAssertEqual(inputs.count, 4)
         XCTAssertEqual(inputs[.full], transcript.text)
         XCTAssertGreaterThan(inputs[.thirtySeconds]!.count, 30)
         XCTAssertLessThan(inputs[.thirtySeconds]!.count, transcript.text.count)
