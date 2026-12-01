@@ -1,5 +1,12 @@
 # Voice Memos Archiver — technical investigation, architecture and implementation plan
 
+> Historical investigation and implementation plan, recorded 27 November 2026.
+> Statements below such as “No production code has been written” describe that
+> checkpoint. Production archiving, transcription and coordinated naming are now
+> implemented. Use the [User Guide](User_Guide.md) and
+> [documentation index](README.md) for current behavior and limitations.
+
+
 Updated 27 November 2026 | Handoff for Codex or ChatGPT
 
 ## Executive summary and governing decisions
