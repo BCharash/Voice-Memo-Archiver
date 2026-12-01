@@ -42,7 +42,7 @@ final class TranscriptionSettingsTests: XCTestCase {
     let spec = WhisperModelChoice.large.specification
     XCTAssertEqual(spec.bytes, 3_095_033_483)
     XCTAssertEqual(spec.sha256, "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2")
-    XCTAssertEqual(WhisperModelChoice.large.transcriptModel, "large-v3")
+    XCTAssertEqual(WhisperModelChoice.large.transcriptModel, "large")
     let large = await ModelStore.large.modelURL
     let small = await ModelStore.small.modelURL
     XCTAssertNotEqual(large, small)

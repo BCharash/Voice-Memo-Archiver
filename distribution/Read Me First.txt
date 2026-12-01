@@ -40,14 +40,15 @@ Compatibility with other Voice Memos database layouts is still being tested.
 For opening guidance: https://support.apple.com/en-us/102445
 
 
-PRODUCTION TRANSCRIPTION AND NAMING (VERSION 0.10.0, BUILD 19)
+PRODUCTION TRANSCRIPTION AND NAMING (VERSION 0.10.1, BUILD 20)
 
 After exporting, choose Transcribe, or use the upper Transcripts tab and Open
-Archive. Check the audio files to transcribe; Select All and Deselect All control
-the checked batch. Highlighting a row is separate and lets you listen or read.
+Archive. Check the audio files to transcribe; The Select All checkbox controls
+the checked batch: unchecked means none, a dash means some, and a check means all.
+Click a dash to select all; click a full check to deselect all. Highlighting a row is separate and lets you listen or read.
 
-Open Transcription Settings to choose Base, Small or Large v3, language, hardware,
-CPU threads and subject suggestions. These settings are remembered. Large v3 is
+Open Transcription Settings to choose Base, Small or Large, language, hardware,
+CPU threads and subject suggestions. These settings are remembered. Large is
 an optional 3.1 GB download and can be slow on Intel; its actual inference still
 needs user qualification. Intel uses CPU. Apple Silicon offers Metal + CPU and
 still needs recipient testing; check the actual backend message.
@@ -80,7 +81,7 @@ The optional Filename Lab remains available alongside this production workflow.
 OPTIONAL FILENAME LAB
 
 Select a source recording and open Filename Lab. Choose Base (about 148 MB),
-Small (about 488 MB) or Large v3 (about 3.1 GB), language and CPU threads. Download the selected weights
+Small (about 488 MB) or Large (about 3.1 GB), language and CPU threads. Download the selected weights
 once. Download Subject Model (about 1.12 GB) for local Qwen subject suggestions.
 No account or API key is needed. The ZIP does not contain model weights.
 
@@ -101,3 +102,12 @@ The subject helper releases memory between passes. CPU works on Intel; Apple
 Silicon Metal still needs testing on the recipient's hardware. Check the actual
 backend message rather than assuming a requested option ran on the GPU.
 Model downloads need internet; audio processing and subject analysis stay local.
+
+ACCESSIBLE ACTION STATES (BUILD 20)
+
+Export and Transcribe use solid high-contrast buttons with an arrow when ready.
+Unavailable actions use a pale/dark gray fill, dashed outline and minus icon.
+These states do not depend on distinguishing red, green or purple hues.
+The saved transcript model label and filename suffix are simply large.
+The underlying downloaded model is unchanged; this update does not alter the
+transcription engine or enable Intel GPU processing.

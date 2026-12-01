@@ -17,13 +17,13 @@ final class TranscriptDestinationTests: XCTestCase {
     var archive = SavedArchive(
       root: root, audio: [item], documents: [], archiveID: UUID(), warnings: [], pendingRenames: [])
     let transcript = MemoraTranscript(
-      audioName: item.name, archiveID: archive.archiveID, identity: identity, model: "large-v3",
+      audioName: item.name, archiveID: archive.archiveID, identity: identity, model: "large",
       date: nil, duration: 12, audioHash: SafeFiles.hash(data),
       body: "Keep the original transcript.")
     let saved = try archive.save(transcript, destination: output)
     archive.documents = [saved]
-    XCTAssertTrue(try archive.completed(item,model:"large-v3",destination:output))
-    XCTAssertFalse(try archive.completed(item,model:"large-v3"),"A result in another folder must not suppress saving to the newly selected destination")
+    XCTAssertTrue(try archive.completed(item,model:"large",destination:output))
+    XCTAssertFalse(try archive.completed(item,model:"large"),"A result in another folder must not suppress saving to the newly selected destination")
     XCTAssertEqual(saved.root?.path, output.resolvingSymlinksInPath().path)
     let text = String(
       decoding: try SafeFiles.read(ScopedFile(path: saved.path), roots: [saved.root!]),

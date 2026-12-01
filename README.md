@@ -892,3 +892,42 @@ The native window fixture verifies matching source/destination table positions
 and uses no personal recordings. Large v3 weights were not downloaded for these
 tests; Large inference quality/performance and Apple Silicon runtime remain
 explicit user/recipient qualification work.
+
+
+## Accessible selection and action states — v0.10.1, build 20
+
+Export and Transcribe use a shared grayscale action style: ready actions have a
+solid contrasting fill, solid border and arrow; unavailable actions have a gray
+fill, dashed border and minus icon. Both light and dark appearances avoid reliance
+on red/green or similar hues. The accessible value identifies Ready/Unavailable.
+
+Source, Transcripts and Naming replace the select/deselect button pair with one
+native Select All checkbox. It reflects the selectable rows in the current view:
+none is unchecked, some is mixed (dash), all is checked. Clicking none/mixed
+selects all; clicking all deselects all. Checking/filtering individual rows updates
+that state. This matches Memora's checked/indeterminate selection behavior.
+
+The model is displayed as Large and new TXT names/headers use `large`, with no
+version or quantization suffix. No `large-v3` compatibility mapping was added.
+The checksum-pinned underlying Large weights and native engine are unchanged.
+
+Read-only comparison with the current Memora checkout found that its desktop
+worker requests WebGPU via Transformers.js 4.0.0, and its Large family default
+requests an fp16 encoder with a q4 decoder (`js/whisper-desktop-worker.js` and
+`js/whisperConfigurations.js`). VMA uses whisper.cpp, the 3.1 GB GGML file, CPU
+on Intel and optional Metal on Apple Silicon. VMA also requests token timestamps
+for the lab's opening-30-second input and optionally runs Qwen after saving.
+Hardware backend, precision, timestamp work and whether subject inference is
+included can affect comparisons. This inspection is not a matched benchmark or
+proof of which GPU executed a particular Memora run. Intel Metal remains disabled
+following earlier failed qualification. No performance/runtime policy changed in
+build 20; measure matching audio, language, resident/cold state and transcription
+alone before assigning a measured speed ratio to any one difference.
+
+
+Build 20 validation: nine focused native UI/settings/layout checks passed, including
+real NSButton clicks through off/on/mixed states, standard Large TXT names/headers
+and action-state rendering. The alternate-destination rename check also passed
+with `large`. Enabled/disabled button previews were visually reviewed. No engine
+policy or model-weight changes were made, so no transcription-speed improvement
+is claimed by these UI tests.

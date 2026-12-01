@@ -20,15 +20,12 @@ struct ProductionArchiveView: View {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField("Search recordings", text: $workspace.search).textFieldStyle(.plain)
         if !naming && !workspace.checked.isEmpty {
-          Button("Transcribe \(workspace.checked.count)") { workspace.transcribe() }.buttonStyle(
-            .borderedProminent
-          ).disabled(!workspace.modelReady || workspace.busy)
+          Button("Transcribe \(workspace.checked.count) Recordings") { workspace.transcribe() }.buttonStyle(PrimaryActionStyle()).disabled(!workspace.modelReady || workspace.busy)
         }
       }.padding(.horizontal, 14).frame(height: 52)
       Divider()
       HStack(spacing: 10) {
-        Button("Select All") { workspace.selectAll(true, naming: naming) }
-        Button("Deselect All") { workspace.selectAll(false, naming: naming) }
+        SelectAllCheckbox(status:selectionStatus) {workspace.selectAll($0,naming:naming)}.fixedSize()
         Spacer(minLength: 0)
         if !naming {
           Button {
@@ -89,6 +86,10 @@ struct ProductionArchiveView: View {
       .sheet(isPresented: Binding(get: { workspace.renamePlan != nil }, set: { _ in })) {
         renameReview
       }
+  }
+  private var selectionStatus: SelectionStatus {
+    let ids=Set(workspace.visibleAudio(naming:naming).filter{$0.issue==nil}.map(\.name))
+    return SelectionStatus(total:ids.count,selected:workspace.checked.intersection(ids).count)
   }
   private var automaticSuggestionID: String? {
     guard automaticallySuggest,naming,workspace.subjectReady,!workspace.busy,
@@ -178,7 +179,7 @@ struct ProductionArchiveView: View {
         }
       }
       if workspace.choice == .large {
-        Text("Large v3 uses more memory and can be slow on an Intel Mac. Download: 3.1 GB.").font(
+        Text("Large uses more memory and can be slow on an Intel Mac. Download: 3.1 GB.").font(
           .caption
         ).foregroundStyle(.secondary)
       }

@@ -415,6 +415,10 @@ struct ArchiveWindow: View {
         "Archive workflow")
     }.padding(24).background(Color(nsColor: .windowBackgroundColor))
   }
+  private var sourceSelectionStatus:SelectionStatus {
+    let ids=Set(model.visible.filter{$0.entry.recording.status == .active}.map(\.id))
+    return SelectionStatus(total:ids.count,selected:model.checked.intersection(ids).count)
+  }
   private var library: some View {
     VStack(alignment: .leading, spacing: 0) {
       ArchiveAreaHeading(
@@ -427,13 +431,8 @@ struct ArchiveWindow: View {
       }.padding(.horizontal, 14).frame(height: 52)
       Divider()
       HStack {
-        Button("Select Visible") { model.selectVisible(true) }
-        Button("Deselect Visible") { model.selectVisible(false) }
+        SelectAllCheckbox(status:sourceSelectionStatus) {model.selectVisible($0)}.fixedSize()
         Spacer()
-        Button("Clear All") {
-          model.checked.removeAll()
-          model.invalidate()
-        }
       }.buttonStyle(.borderless).font(.caption).padding(.horizontal, 12).frame(height: 40)
       if model.entries.isEmpty {
         ContentUnavailableView {
@@ -570,7 +569,7 @@ struct ArchiveWindow: View {
           Button(
             "Export \(model.candidates.count == 0 ? model.checked.count : model.candidates.count) Recordings"
           ) { model.export() }
-          .buttonStyle(.borderedProminent).disabled(
+          .buttonStyle(PrimaryActionStyle()).disabled(
             model.preparing || model.plan == nil || model.candidates.isEmpty || model.result != nil)
         }
       }.padding(.horizontal, 14).frame(height: 52)

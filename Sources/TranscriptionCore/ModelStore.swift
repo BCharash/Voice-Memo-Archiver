@@ -16,10 +16,10 @@ public enum BaseModel {
 }
 
 public enum WhisperModelChoice: String, CaseIterable, Identifiable, Sendable {
-    case base = "Base", small = "Small", large = "Large v3"
+    case base = "Base", small = "Small", large = "Large"
     public var id: String { rawValue }
     public var name: String { "Whisper " + rawValue + " (multilingual)" }
-    public var transcriptModel: String { self == .large ? "large-v3" : rawValue.lowercased() }
+    public var transcriptModel: String { rawValue.lowercased() }
     public var specification: ModelSpecification {
         switch self { case .base: return .whisper; case .small: return .small; case .large: return .large }
     }
